@@ -102,6 +102,8 @@ class ChatMessage(Base):
     rewritten_query: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Serialised citation labels used in this answer (comma-separated chunk IDs)
     citation_chunk_ids: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Full citation objects persisted as a JSON array on assistant messages
+    citations_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Token usage
     input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

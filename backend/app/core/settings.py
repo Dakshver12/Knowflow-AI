@@ -174,6 +174,25 @@ class Settings(BaseSettings):
     api_host: str = Field(default="0.0.0.0")
     api_port: int = Field(default=8000)
     max_upload_size_mb: int = Field(default=50, gt=0)
+    cors_origins: list[str] | str = Field(
+        default=["http://localhost:5173"],
+        description="Allowed CORS origins (comma-separated string or JSON list)",
+    )
+
+    @field_validator("cors_origins", mode="after")
+    @classmethod
+    def parse_cors_origins(cls, v: list[str] | str) -> list[str]:
+        if isinstance(v, list):
+            return [str(origin).strip() for origin in v if str(origin).strip()]
+        s = v.strip()
+        if not s:
+            return []
+        if s.startswith("["):
+            import json
+            parsed = json.loads(s)
+            if isinstance(parsed, list):
+                return [str(origin).strip() for origin in parsed if str(origin).strip()]
+        return [origin.strip() for origin in s.split(",") if origin.strip()]
 
     @field_validator("chunk_overlap")
     @classmethod

@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import logging
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Literal
 
 from app.core.settings import settings
 
@@ -16,12 +18,23 @@ logger = logging.getLogger(__name__)
 
 
 # ------------------------------------------------------------------ #
-# Response type
+# Response types
 # ------------------------------------------------------------------ #
 
 @dataclass(slots=True)
 class LLMResponse:
     text: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+    model: str = ""
+
+
+@dataclass(slots=True)
+class LLMStreamEvent:
+    """Single event emitted by BaseLLM.stream()."""
+
+    type: Literal["token", "done"]
+    text: str = ""
     input_tokens: int = 0
     output_tokens: int = 0
     model: str = ""
@@ -37,6 +50,11 @@ class BaseLLM(ABC):
     @abstractmethod
     def complete(self, system: str, user: str) -> LLMResponse:
         """Send a system + user message and return the assistant reply."""
+        ...
+
+    @abstractmethod
+    def stream(self, system: str, user: str) -> Iterator[LLMStreamEvent]:
+        """Stream token events followed by a final done event with token counts."""
         ...
 
 
@@ -86,6 +104,35 @@ class AnthropicLLM(BaseLLM):
             output_tokens=response.usage.output_tokens,
             model=response.model,
         )
+
+    def stream(self, system: str, user: str) -> Iterator[LLMStreamEvent]:
+        import anthropic  # type: ignore[import]
+
+        try:
+            with self._client.messages.stream(
+                model=self._model,
+                max_tokens=settings.llm_max_tokens,
+                temperature=settings.llm_temperature,
+                system=system,
+                messages=[{"role": "user", "content": user}],
+                timeout=settings.llm_timeout_seconds,
+            ) as stream:
+                for text in stream.text_stream:
+                    if text:
+                        yield LLMStreamEvent(type="token", text=text)
+                final = stream.get_final_message()
+                yield LLMStreamEvent(
+                    type="done",
+                    input_tokens=final.usage.input_tokens if final.usage else 0,
+                    output_tokens=final.usage.output_tokens if final.usage else 0,
+                    model=final.model or self._model,
+                )
+        except anthropic.APITimeoutError as e:
+            raise TimeoutError(
+                f"Anthropic API timed out after {settings.llm_timeout_seconds}s"
+            ) from e
+        except anthropic.APIError as e:
+            raise RuntimeError(f"Anthropic API error: {e}") from e
 
 
 # ------------------------------------------------------------------ #
@@ -139,6 +186,51 @@ class OpenAILLM(BaseLLM):
             output_tokens=usage.completion_tokens if usage else 0,
             model=response.model,
         )
+
+    def stream(self, system: str, user: str) -> Iterator[LLMStreamEvent]:
+        from openai import APIError, APITimeoutError  # type: ignore[import]
+
+        input_tokens = 0
+        output_tokens = 0
+        model = self._model
+        try:
+            stream = self._client.chat.completions.create(
+                model=self._model,
+                max_tokens=settings.llm_max_tokens,
+                temperature=settings.llm_temperature,
+                timeout=settings.llm_timeout_seconds,
+                stream=True,
+                stream_options={"include_usage": True},
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+            )
+            for chunk in stream:
+                if getattr(chunk, "model", None):
+                    model = chunk.model
+                choices = getattr(chunk, "choices", None) or []
+                if choices:
+                    delta = getattr(choices[0], "delta", None)
+                    content = getattr(delta, "content", None)
+                    if content:
+                        yield LLMStreamEvent(type="token", text=content)
+                usage = getattr(chunk, "usage", None)
+                if usage is not None:
+                    input_tokens = usage.prompt_tokens or 0
+                    output_tokens = usage.completion_tokens or 0
+            yield LLMStreamEvent(
+                type="done",
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                model=model,
+            )
+        except APITimeoutError as e:
+            raise TimeoutError(
+                f"OpenAI API timed out after {settings.llm_timeout_seconds}s"
+            ) from e
+        except APIError as e:
+            raise RuntimeError(f"OpenAI API error: {e}") from e
 
 
 # ------------------------------------------------------------------ #

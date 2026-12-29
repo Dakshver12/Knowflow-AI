@@ -8,7 +8,9 @@ import sys
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.chunks import router as chunks_router
 from app.api.documents import router as documents_router
+from app.api.eval import router as eval_router
 from app.api.query import router as query_router
 from app.core.settings import settings
 from app.db.session import init_db
@@ -39,7 +41,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # tightened per-environment in Phase 4
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -50,6 +52,8 @@ app.add_middleware(
 # ------------------------------------------------------------------ #
 app.include_router(documents_router)
 app.include_router(query_router)
+app.include_router(chunks_router)
+app.include_router(eval_router)
 
 
 # ------------------------------------------------------------------ #

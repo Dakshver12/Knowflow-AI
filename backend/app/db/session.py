@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.settings import settings
@@ -39,9 +39,25 @@ engine = _get_engine()
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
+def _migrate_sqlite(target_engine=None) -> None:
+    """Apply lightweight, idempotent SQLite schema migrations for existing DBs."""
+    eng = target_engine or engine
+    if not str(eng.url).startswith("sqlite"):
+        return
+
+    with eng.begin() as conn:
+        rows = conn.execute(text("PRAGMA table_info(chat_messages)")).fetchall()
+        if not rows:
+            return
+        existing_cols = {row[1] for row in rows}
+        if "citations_json" not in existing_cols:
+            conn.execute(text("ALTER TABLE chat_messages ADD COLUMN citations_json TEXT"))
+
+
 def init_db() -> None:
-    """Create all tables. Safe to call multiple times (no-op if tables exist)."""
+    """Create all tables and run lightweight migrations. Safe to call multiple times."""
     Base.metadata.create_all(bind=engine)
+    _migrate_sqlite(engine)
 
 
 def get_db() -> Generator[Session, None, None]:
