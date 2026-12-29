@@ -1,1 +1,193 @@
-# Knowflow-AI
+# KnowFlow-AI
+
+A grounded RAG (Retrieval-Augmented Generation) study assistant that answers questions exclusively from your uploaded PDF, TXT, and Markdown documents, with verifiable inline source citations, conversation sessions, real SSE streaming, and an evaluation dashboard.
+
+## Overview
+
+- **Grounded Q&A with Citations**: Answers cite retrieved source chunks using clickable `[n]` chips linked to full chunk text and surrounding context.
+- **Explicit Abstention**: When uploaded documents do not contain enough evidence, the assistant refuses with `"I can't find this in your documents."` rendered in a distinct refusal state.
+- **Hybrid Retrieval + Optional Reranking**: Combines dense FAISS vector search and sparse BM25 retrieval fused via Reciprocal Rank Fusion (RRF), with an optional cross-encoder reranker (`BAAI/bge-reranker-base`).
+- **Real Token Streaming**: `POST /query/stream` runs retrieval first, emits a `metadata` SSE event, streams real provider tokens via `token` events, and finishes with a `done` event containing parsed citations, token counts, and latency.
+- **Persistent Sessions**: Multi-turn chat sessions stored in SQLite with full per-message citation persistence (`citations_json`), auto-generated titles, rename, and delete.
+- **Evaluation Harness & Dashboard**: CLI runner (`eval/run.py`) outputting per-run JSON metrics and a React `/eval` dashboard with charts and side-by-side run comparisons.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph FE["Frontend (React + Vite + TypeScript)"]
+    UI["Chat / Documents / Eval Pages"]
+    SP["Source Panel"]
+  end
+
+  subgraph BE["Backend (FastAPI)"]
+    API["REST + POST SSE API"]
+    ING["Extractor & Chunker"]
+    RET["Hybrid Retriever (FAISS + BM25 + RRF)"]
+    RNK["Optional Cross-Encoder Reranker"]
+    RW["Query Rewriter & LRU Cache"]
+    LLM["LLM Wrapper (Anthropic / OpenAI)"]
+    CP["Citation Parser & Refusal Detector"]
+  end
+
+  subgraph STORE["Storage"]
+    DB["SQLite (documents, chunks, sessions, messages)"]
+    FAISS["FAISS Vector Index"]
+    BM25["BM25 Index (pickle)"]
+    EVAL["eval/results/run_*.json"]
+  end
+
+  UI -- "upload / query / stream" --> API
+  SP -- "GET /chunks/{id}" --> API
+  API --> ING
+  ING --> DB
+  ING --> FAISS
+  ING --> BM25
+  API --> RW
+  RW --> RET
+  RET --> FAISS
+  RET --> BM25
+  RET --> RNK
+  RNK --> LLM
+  LLM -- "stream tokens" --> CP
+  CP -- "SSE metadata/token/done" --> UI
+  CP --> DB
+  API -- "GET /eval/runs" --> EVAL
+```
+
+## Setup
+
+### Prerequisites
+
+- Python 3.11+
+- Node.js 18+ (tested with Node 24) and npm
+- An API key for Anthropic or OpenAI (for live generation and non-dry-run evaluation)
+
+### 1. Backend
+
+```bash
+cd backend
+python -m venv .venv
+# Windows PowerShell:
+.venv\Scripts\Activate.ps1
+# macOS / Linux:
+source .venv/bin/activate
+
+pip install -r requirements.txt
+# If using OpenAI instead of Anthropic:
+# pip install openai
+
+cp .env.example .env
+# Edit .env and set ANTHROPIC_API_KEY (or OPENAI_API_KEY and LLM_PROVIDER=openai)
+
+uvicorn app.main:app --reload --port 8000
+```
+
+Interactive OpenAPI docs are available at `http://localhost:8000/docs`.
+
+### 2. Frontend
+
+```bash
+cd frontend
+cp .env.example .env
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. In development, Vite also proxies `/documents`, `/query`, `/sessions`, `/chunks`, `/eval`, and `/health` to `http://localhost:8000`.
+
+### Environment Variables
+
+#### Backend (`backend/.env`)
+
+All backend configuration lives in `backend/app/core/settings.py`. Key variables:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `LLM_PROVIDER` | `anthropic` | `anthropic` or `openai` |
+| `ANTHROPIC_API_KEY` | `""` | Anthropic API key |
+| `ANTHROPIC_MODEL` | `claude-3-5-haiku-20241022` | Anthropic model name |
+| `OPENAI_API_KEY` | `""` | OpenAI API key (when `LLM_PROVIDER=openai`) |
+| `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model name |
+| `EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5` | Sentence-transformers embedding model |
+| `FAISS_INDEX_TYPE` | `hnsw` | `hnsw` or `flat` |
+| `HYBRID_RETRIEVAL` | `true` | Enable BM25 + dense RRF fusion |
+| `RERANKER_ENABLED` | `false` | Enable cross-encoder reranking |
+| `RETRIEVAL_TOP_K` | `5` | Default number of chunks retrieved |
+| `RETRIEVAL_MIN_SCORE` | `0.30` | Minimum dense similarity score |
+| `CACHE_ENABLED` | `true` | In-memory LRU query result cache |
+| `DB_URL` | `sqlite:///data/rag.db` | SQLAlchemy database URL |
+| `EVAL_RESULTS_DIR` | `../eval/results` | Directory read by `GET /eval/runs` |
+| `CORS_ORIGINS` | `http://localhost:5173` | Allowed CORS origins (comma-separated string or JSON list) |
+| `MAX_UPLOAD_SIZE_MB` | `50` | Maximum uploaded file size |
+
+#### Frontend (`frontend/.env`)
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `VITE_API_URL` | `http://localhost:8000` | Base URL for backend API requests (leave empty to rely on Vite dev proxy / same-origin reverse proxy) |
+
+### Running Tests & Checks
+
+```bash
+# Backend unit & API tests
+cd backend
+pytest -v
+
+# Frontend tests, lint, typecheck, and build
+cd frontend
+npm test
+npm run lint
+npx tsc --noEmit
+npm run build
+```
+
+### Running Evaluation
+
+From the repository root:
+
+```bash
+# Full evaluation against a real configured LLM:
+python -m eval.run
+
+# Dry run (MockLLM, no API key required — groundedness/abstention are NOT meaningful):
+python -m eval.run --dry-run
+```
+
+Results are written to `eval/results/run_<timestamp>_<name>.json` and displayed automatically on the `/eval` dashboard.
+
+## Design Decisions
+
+- **Backend as Single Source of Truth**: No important application state is persisted in `localStorage`. Documents, sessions, chat history, citations, and evaluation runs all live in the backend.
+- **Per-Message Full Citation Persistence**: Assistant `ChatMessage` rows store full citation JSON in `citations_json` (in addition to `citation_chunk_ids`) via an idempotent SQLite migration in `init_db()`. Reopening a session restores exact citation chips without re-running retrieval.
+- **Hybrid Retrieval with RRF**: Dense semantic search captures paraphrases while BM25 catches exact terminology, acronyms, and identifiers. Reciprocal Rank Fusion combines both rankings without requiring score calibration.
+- **Fetch + ReadableStream for SSE**: `POST /query/stream` uses `fetch` + `ReadableStream` with an `AbortController` because browser `EventSource` only supports `GET` requests. The backend runs sync provider stream iterators off the event loop (`asyncio.to_thread`) and checks client disconnect status to stop early.
+- **Strict Grounding & Safe Refusal**: Out-of-range `[n]` citation markers are dropped during parsing, and refusals trigger a distinct visual callout so users never mistake an abstention for a supported answer.
+- **Centralized Settings & Restricted CORS**: All tunables stay in `backend/app/core/settings.py`, and CORS defaults to `http://localhost:5173` rather than `*`.
+
+## API Endpoints
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/health` | Health check |
+| `POST` | `/documents` | Upload and ingest PDF, TXT, or MD |
+| `GET` | `/documents` | List indexed documents |
+| `DELETE` | `/documents/{id}` | Delete a document and its chunks/vectors |
+| `POST` | `/query` | Non-streaming RAG query |
+| `POST` | `/query/stream` | Streaming SSE RAG query (`metadata`, `token`, `done`, `error`) |
+| `POST` | `/sessions` | Create a chat session |
+| `GET` | `/sessions` | List chat sessions |
+| `GET` | `/sessions/{id}` | Get session messages with persisted citations |
+| `PATCH` | `/sessions/{id}` | Rename a chat session |
+| `DELETE` | `/sessions/{id}` | Delete a chat session |
+| `GET` | `/chunks/{chunk_id}` | Full chunk text with adjacent previous/next chunks |
+| `GET` | `/eval/runs` | List evaluation run summaries (newest first) |
+| `GET` | `/eval/runs/{run_id}` | Get full evaluation run JSON |
+
+## Evaluation Results
+
+> **TODO:** Run `python -m eval.run` with a real LLM provider API key (not `--dry-run`) and record the verified retrieval, groundedness, abstention, token usage, and latency metrics here.
+
+| Run | Config | Recall@1 | Recall@3 | Recall@5 | MRR | nDCG@5 | Groundedness | Hallucination Rate | Abstention Acc. | Avg Latency |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| *TODO* | *TODO* | *TODO* | *TODO* | *TODO* | *TODO* | *TODO* | *TODO* | *TODO* | *TODO* | *TODO* |
