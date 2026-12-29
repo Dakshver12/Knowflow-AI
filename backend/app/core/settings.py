@@ -129,6 +129,46 @@ class Settings(BaseSettings):
     )
 
     # ------------------------------------------------------------------ #
+    # Evaluation
+    # ------------------------------------------------------------------ #
+    eval_dataset_path: Path = Field(
+        default=Path("../eval/dataset.jsonl"),
+        description="Path to the evaluation dataset (JSONL)",
+    )
+    eval_results_dir: Path = Field(
+        default=Path("../eval/results"),
+        description="Directory where per-run metric JSON files are written",
+    )
+    mlflow_tracking_uri: str = Field(
+        default="",
+        description="MLflow tracking URI — empty means use eval/mlruns/mlflow.db (SQLite)",
+    )
+    mlflow_experiment_name: str = Field(
+        default="knowflow-rag-eval",
+        description="MLflow experiment name",
+    )
+    # Groundedness judge — reuses the main LLM by default; set to a cheaper
+    # model if you want to separate eval cost from inference cost.
+    groundedness_judge_model: str = Field(
+        default="",
+        description="Override model for groundedness judge (empty = use anthropic_model)",
+    )
+    # Optional NLI cross-check for groundedness
+    nli_model: str = Field(
+        default="cross-encoder/nli-deberta-v3-small",
+        description="HuggingFace NLI model for groundedness cross-check",
+    )
+    nli_enabled: bool = Field(
+        default=False,
+        description="Enable NLI cross-check on top of LLM-as-judge groundedness",
+    )
+    # Retrieval eval
+    eval_top_k_values: str = Field(
+        default="1,3,5",
+        description="Comma-separated k values for Recall@k / Precision@k / nDCG@k",
+    )
+
+    # ------------------------------------------------------------------ #
     # API
     # ------------------------------------------------------------------ #
     api_host: str = Field(default="0.0.0.0")
