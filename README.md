@@ -96,6 +96,24 @@ npm run dev
 
 Open `http://localhost:5173`. In development, Vite also proxies `/documents`, `/query`, `/sessions`, `/chunks`, `/eval`, and `/health` to `http://localhost:8000`.
 
+### 3. Docker Compose (Production-like Local Stack)
+
+```bash
+# Optional: create backend/.env first with your LLM API key
+cp backend/.env.example backend/.env
+
+docker compose up --build
+```
+
+- Frontend (Nginx): `http://localhost` (proxies API routes to `backend:8000` with SSE buffering disabled)
+- Backend (FastAPI): `http://localhost:8000` (health check at `/health`, persistent data in Docker volume `backend_data`, read-only `./eval/results` mount)
+
+### Continuous Integration
+
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on pushes and pull requests to `main`:
+- **Backend**: Python 3.12 (CPU PyTorch) + `pytest -v`
+- **Frontend**: Node 20 + `npm ci`, `npm run lint`, `npx tsc --noEmit`, `npm test`, and `npm run build`
+
 ### Environment Variables
 
 #### Backend (`backend/.env`)

@@ -359,6 +359,7 @@ def run(
 
     # ── Build summary dict ────────────────────────────────────────────
     summary: dict[str, Any] = {
+        "dry_run": dry_run,
         "config": {
             "chunk_size": cfg.chunk_size,
             "chunk_overlap": cfg.chunk_overlap,

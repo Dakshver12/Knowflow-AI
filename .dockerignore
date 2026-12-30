@@ -1,0 +1,25 @@
+# Version control
+.git
+.gitignore
+
+# Python
+**/__pycache__
+**/*.py[cod]
+**/.venv
+**/.pytest_cache
+**/.ruff_cache
+backend/data
+data
+
+# Node / Frontend
+frontend/node_modules
+frontend/dist
+
+# Env / Secrets
+.env
+backend/.env
+frontend/.env
+frontend/.env.local
+
+# Eval caches / generated DBs
+eval/mlruns

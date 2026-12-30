@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 import logging
 import sys
 
@@ -27,6 +29,22 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+    settings.ensure_dirs()
+    init_db()
+    bm25_index.load()
+    logger.info(
+        "RAG Study Assistant started — provider=%s embedding=%s index=%s hybrid=%s reranker=%s",
+        settings.llm_provider,
+        settings.embedding_model,
+        settings.faiss_index_type.upper(),
+        settings.hybrid_retrieval,
+        settings.reranker_enabled,
+    )
+    yield
+
+
 # ------------------------------------------------------------------ #
 # App
 # ------------------------------------------------------------------ #
@@ -37,6 +55,7 @@ app = FastAPI(
         "exclusively from those documents, with full source citations."
     ),
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -54,24 +73,6 @@ app.include_router(documents_router)
 app.include_router(query_router)
 app.include_router(chunks_router)
 app.include_router(eval_router)
-
-
-# ------------------------------------------------------------------ #
-# Startup
-# ------------------------------------------------------------------ #
-@app.on_event("startup")
-def startup_event() -> None:
-    settings.ensure_dirs()
-    init_db()
-    bm25_index.load()
-    logger.info(
-        "RAG Study Assistant started — provider=%s embedding=%s index=%s hybrid=%s reranker=%s",
-        settings.llm_provider,
-        settings.embedding_model,
-        settings.faiss_index_type.upper(),
-        settings.hybrid_retrieval,
-        settings.reranker_enabled,
-    )
 
 
 @app.get("/health", tags=["health"])
