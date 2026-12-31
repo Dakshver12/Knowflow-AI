@@ -47,11 +47,16 @@ def _migrate_sqlite(target_engine=None) -> None:
 
     with eng.begin() as conn:
         rows = conn.execute(text("PRAGMA table_info(chat_messages)")).fetchall()
-        if not rows:
-            return
-        existing_cols = {row[1] for row in rows}
-        if "citations_json" not in existing_cols:
-            conn.execute(text("ALTER TABLE chat_messages ADD COLUMN citations_json TEXT"))
+        if rows:
+            existing_cols = {row[1] for row in rows}
+            if "citations_json" not in existing_cols:
+                conn.execute(text("ALTER TABLE chat_messages ADD COLUMN citations_json TEXT"))
+
+        doc_rows = conn.execute(text("PRAGMA table_info(documents)")).fetchall()
+        if doc_rows:
+            doc_cols = {row[1] for row in doc_rows}
+            if "content_hash" not in doc_cols:
+                conn.execute(text("ALTER TABLE documents ADD COLUMN content_hash VARCHAR(64)"))
 
 
 def init_db() -> None:

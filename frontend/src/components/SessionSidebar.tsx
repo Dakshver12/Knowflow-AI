@@ -15,7 +15,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { ApiError, createSession, deleteSession, listSessions, renameSession } from '../api'
+import { ApiError, createSession, deleteSession, listDocuments, listSessions, renameSession } from '../api'
 import { useToast } from '../hooks/useToast'
 import type { SessionItem } from '../types'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -38,10 +38,17 @@ export function SessionSidebar({ dark, onToggleDark, onNavigate }: SessionSideba
   const [editTitle, setEditTitle] = useState('')
   const [pendingDelete, setPendingDelete] = useState<SessionItem | null>(null)
 
+  const docsQuery = useQuery({
+    queryKey: ['documents'],
+    queryFn: listDocuments,
+  })
+
   const sessionsQuery = useQuery({
     queryKey: ['sessions'],
     queryFn: listSessions,
   })
+
+  const docCount = docsQuery.data?.length ?? null
 
   const createMutation = useMutation({
     mutationFn: () => createSession(),
@@ -135,7 +142,23 @@ export function SessionSidebar({ dark, onToggleDark, onNavigate }: SessionSideba
         </NavLink>
         <NavLink to="/documents" className={navClass} onClick={onNavigate}>
           <FileText className="h-4 w-4" />
-          Documents
+          <span className="flex-1">Documents</span>
+          {docCount !== null && (
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
+                docCount === 0
+                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                  : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
+              }`}
+              title={
+                docCount === 0
+                  ? 'Step 1: upload a document'
+                  : `${docCount} indexed document${docCount === 1 ? '' : 's'}`
+              }
+            >
+              {docCount === 0 ? 'Add' : docCount}
+            </span>
+          )}
         </NavLink>
         <NavLink to="/quiz" className={navClass} onClick={onNavigate}>
           <GraduationCap className="h-4 w-4" />

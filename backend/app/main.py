@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 import logging
+import os
 import sys
+import threading
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,6 +20,7 @@ from app.api.quiz import router as quiz_router
 from app.core.settings import settings
 from app.db.session import init_db
 from app.retrieval.bm25_index import bm25_index
+from app.retrieval.embedder import warmup as warmup_embedder
 
 # ------------------------------------------------------------------ #
 # Logging
@@ -35,6 +38,12 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     settings.ensure_dirs()
     init_db()
     bm25_index.load()
+    if not os.environ.get("PYTEST_CURRENT_TEST"):
+        threading.Thread(
+            target=warmup_embedder,
+            name="embedder-warmup",
+            daemon=True,
+        ).start()
     logger.info(
         "RAG Study Assistant started — provider=%s embedding=%s index=%s hybrid=%s reranker=%s",
         settings.llm_provider,
@@ -75,6 +84,11 @@ app.include_router(query_router)
 app.include_router(chunks_router)
 app.include_router(eval_router)
 app.include_router(quiz_router)
+
+
+@app.get("/", tags=["health"])
+def root() -> dict:
+    return {"name": "KnowFlow-AI API", "status": "ok", "docs": "/docs", "health": "/health"}
 
 
 @app.get("/health", tags=["health"])

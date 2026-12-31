@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { AlertTriangle, GraduationCap, Loader2 } from 'lucide-react'
 import { ApiError, generateQuiz, listDocuments } from '../api'
@@ -16,7 +16,12 @@ const COUNT_OPTIONS = [3, 5, 8, 10]
 
 export function QuizPage({ onCitationClick }: QuizPageProps) {
   const { pushToast } = useToast()
-  const [selectedDocs, setSelectedDocs] = useState<number[]>([])
+  const [searchParams] = useSearchParams()
+  const initialDocParam = searchParams.get('doc')
+  const [selectedDocs, setSelectedDocs] = useState<number[]>(() => {
+    const parsed = initialDocParam ? Number(initialDocParam) : NaN
+    return Number.isInteger(parsed) && parsed > 0 ? [parsed] : []
+  })
   const [count, setCount] = useState(5)
   const [types, setTypes] = useState<QuizQuestionType[]>(['mcq', 'short'])
   const [quiz, setQuiz] = useState<QuizResponse | null>(null)
@@ -24,11 +29,14 @@ export function QuizPage({ onCitationClick }: QuizPageProps) {
   const [runKey, setRunKey] = useState(0)
 
   const docsQuery = useQuery({ queryKey: ['documents'], queryFn: listDocuments })
+  const docs = docsQuery.data ?? []
+  const validDocIds = new Set(docs.map((d) => d.id))
+  const activeSelectedDocs = selectedDocs.filter((id) => validDocIds.has(id))
 
   const mutation = useMutation({
     mutationFn: () =>
       generateQuiz({
-        doc_ids: selectedDocs.length > 0 ? selectedDocs : undefined,
+        doc_ids: activeSelectedDocs.length > 0 ? activeSelectedDocs : undefined,
         num_questions: count,
         question_types: types,
       }),
@@ -44,8 +52,6 @@ export function QuizPage({ onCitationClick }: QuizPageProps) {
       pushToast(err instanceof ApiError ? err.detail : 'Failed to generate quiz.', 'error')
     },
   })
-
-  const docs = docsQuery.data ?? []
 
   const toggleDoc = (id: number) =>
     setSelectedDocs((prev) => (prev.includes(id) ? prev.filter((d) => d !== id) : [...prev, id]))
@@ -98,7 +104,7 @@ export function QuizPage({ onCitationClick }: QuizPageProps) {
               <legend className="text-sm font-medium text-slate-900 dark:text-slate-100">
                 Documents{' '}
                 <span className="font-normal text-slate-500">
-                  ({selectedDocs.length === 0 ? 'all' : `${selectedDocs.length} selected`})
+                  ({activeSelectedDocs.length === 0 ? 'all' : `${activeSelectedDocs.length} selected`})
                 </span>
               </legend>
               <div className="mt-2 flex flex-wrap gap-2">
@@ -109,7 +115,7 @@ export function QuizPage({ onCitationClick }: QuizPageProps) {
                   >
                     <input
                       type="checkbox"
-                      checked={selectedDocs.includes(d.id)}
+                      checked={activeSelectedDocs.includes(d.id)}
                       onChange={() => toggleDoc(d.id)}
                     />
                     {d.original_name}

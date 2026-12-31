@@ -15,7 +15,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.core.cache import query_cache
-from app.core.settings import settings
+from app.core.settings import Settings, settings
 from app.db.models import Base, ChatMessage, ChatSession, Document
 from app.db.session import get_db
 from app.generation.llm import AnthropicLLM, LLMStreamEvent, OpenAILLM
@@ -306,5 +306,6 @@ def test_openai_stream_wrapper_yields_tokens_and_usage(monkeypatch):
     )
 
 
-def test_cors_default_origin():
-    assert settings.cors_origins == ["http://localhost:5173"]
+def test_cors_default_origin(monkeypatch):
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    assert Settings(_env_file=None).cors_origins == ["http://localhost:5173"]

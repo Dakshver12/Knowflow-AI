@@ -22,6 +22,7 @@ class Document(Base):
     filename: Mapped[str] = mapped_column(String(512), nullable=False)
     original_name: Mapped[str] = mapped_column(String(512), nullable=False)
     file_type: Mapped[str] = mapped_column(String(16), nullable=False)  # pdf / txt / md
+    content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     total_pages: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     total_chunks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime.datetime] = mapped_column(

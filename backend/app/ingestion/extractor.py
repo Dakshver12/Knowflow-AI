@@ -33,6 +33,15 @@ def extract(file_path: Path) -> list[PageContent]:
     Returns a non-empty list of PageContent objects.
     Raises ExtractionError for unsupported types, corrupt files, or empty docs.
     """
+    pages, _empty_pages = extract_with_meta(file_path)
+    return pages
+
+
+def extract_with_meta(file_path: Path) -> tuple[list[PageContent], int]:
+    """Extract pages and also return the count of pages with no selectable text.
+
+    For PDFs, non-zero empty pages often indicate scanned images or cover slides.
+    """
     suffix = file_path.suffix.lower()
     if suffix not in SUPPORTED_EXTENSIONS:
         raise ExtractionError(
@@ -40,24 +49,34 @@ def extract(file_path: Path) -> list[PageContent]:
         )
 
     if suffix == ".pdf":
-        pages = _extract_pdf(file_path)
+        pages, empty_pages = _extract_pdf_with_meta(file_path)
     else:
         pages = _extract_text(file_path)
+        empty_pages = 0
 
     if not pages:
+        if suffix == ".pdf" and empty_pages > 0:
+            raise ExtractionError(
+                f"No selectable text found across {empty_pages} page(s) in '{file_path.name}'. "
+                "This PDF may be scanned/image-only (OCR is not supported yet)."
+            )
         raise ExtractionError(f"No text content found in '{file_path.name}'.")
 
-    return pages
+    return pages, empty_pages
 
 
-def _extract_pdf(file_path: Path) -> list[PageContent]:
-    """Extract text page-by-page from a PDF using PyMuPDF (fitz)."""
+def _extract_pdf_with_meta(file_path: Path) -> tuple[list[PageContent], int]:
+    """Extract text page-by-page from a PDF using PyMuPDF."""
     try:
-        import fitz  # type: ignore[import]
-    except ImportError as e:
-        raise ExtractionError("PyMuPDF is not installed. Run: pip install pymupdf") from e
+        import pymupdf as fitz  # type: ignore[import]
+    except ImportError:
+        try:
+            import fitz  # type: ignore[import]
+        except ImportError as e:
+            raise ExtractionError("PyMuPDF is not installed. Run: pip install pymupdf") from e
 
     pages: list[PageContent] = []
+    empty_pages = 0
     try:
         doc = fitz.open(str(file_path))
     except Exception as e:
@@ -73,13 +92,16 @@ def _extract_pdf(file_path: Path) -> list[PageContent]:
                 text = page.get_text("text")  # plain text extraction
             except Exception as e:  # noqa: BLE001
                 logger.warning("Skipping page %d of '%s': %s", page_num + 1, file_path.name, e)
+                empty_pages += 1
                 continue
 
             text = text.strip()
             if text:
                 pages.append(PageContent(page=page_num + 1, text=text))
+            else:
+                empty_pages += 1
 
-    return pages
+    return pages, empty_pages
 
 
 def _extract_text(file_path: Path) -> list[PageContent]:

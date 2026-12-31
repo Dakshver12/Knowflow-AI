@@ -2,15 +2,18 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
+  BookOpenCheck,
+  FileText,
   FileUp,
+  Loader2,
   SendHorizontal,
   SlidersHorizontal,
   Square,
-  BookOpenCheck,
 } from 'lucide-react'
-import { getSession, listDocuments } from '../api'
+import { getSession, listDocuments, listIngestionJobs } from '../api'
 import { AdvancedSettingsDrawer } from '../components/AdvancedSettingsDrawer'
 import { MessageBubble } from '../components/MessageBubble'
+import { OnboardingFlowBar } from '../components/OnboardingFlowBar'
 import { Skeleton } from '../components/Skeleton'
 import { mapSessionMessages, useStreamingChat } from '../hooks/useStreamingChat'
 import type { Citation, QueryOverrides } from '../types'
@@ -25,6 +28,13 @@ const DEFAULT_OVERRIDES: QueryOverrides = {
   use_hybrid: true,
   use_reranker: false,
 }
+
+const STARTER_PROMPTS = [
+  'Summarize the main topics covered in my documents.',
+  'What are the key takeaways and definitions?',
+  'List any important conclusions or recommendations.',
+  'Explain the main architecture or process described.',
+]
 
 export function ChatPage({ onCitationClick }: ChatPageProps) {
   const navigate = useNavigate()
@@ -42,6 +52,15 @@ export function ChatPage({ onCitationClick }: ChatPageProps) {
   const docsQuery = useQuery({
     queryKey: ['documents'],
     queryFn: listDocuments,
+  })
+
+  const jobsQuery = useQuery({
+    queryKey: ['ingestion-jobs'],
+    queryFn: listIngestionJobs,
+    refetchInterval: (query) => {
+      const jobs = query.state.data ?? []
+      return jobs.some((j) => j.stage !== 'done' && j.stage !== 'error') ? 1000 : false
+    },
   })
 
   const sessionQuery = useQuery({
@@ -87,7 +106,11 @@ export function ChatPage({ onCitationClick }: ChatPageProps) {
     void sendMessage(next, overrides)
   }
 
-  const noDocuments = docsQuery.data !== undefined && docsQuery.data.length === 0
+  const docs = docsQuery.data ?? []
+  const noDocuments = docsQuery.data !== undefined && docs.length === 0
+  const activeJobs = (jobsQuery.data ?? []).filter(
+    (j) => j.stage !== 'done' && j.stage !== 'error',
+  )
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -99,24 +122,52 @@ export function ChatPage({ onCitationClick }: ChatPageProps) {
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {docsQuery.data
-              ? `${docsQuery.data.length} document${docsQuery.data.length === 1 ? '' : 's'} indexed`
+              ? `${docs.length} document${docs.length === 1 ? '' : 's'} indexed`
               : 'Loading document index…'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setSettingsOpen((v) => !v)}
-          aria-expanded={settingsOpen}
-          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-            settingsOpen
-              ? 'border-indigo-400 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
-              : 'border-slate-200 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
-          }`}
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" />
-          Settings
-        </button>
+        <div className="flex items-center gap-2">
+          <Link
+            to="/documents"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            <FileUp className="h-3.5 w-3.5" />
+            Manage docs
+          </Link>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen((v) => !v)}
+            aria-expanded={settingsOpen}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              settingsOpen
+                ? 'border-indigo-400 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                : 'border-slate-200 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            Settings
+          </button>
+        </div>
       </div>
+
+      {/* Live background indexing notice */}
+      {activeJobs.length > 0 && (
+        <Link
+          to="/documents"
+          className="flex items-center justify-between gap-2 border-b border-indigo-200 bg-indigo-50 px-4 py-2 text-xs text-indigo-800 transition hover:bg-indigo-100 dark:border-indigo-900/60 dark:bg-indigo-950/40 dark:text-indigo-200"
+        >
+          <span className="inline-flex items-center gap-2 truncate">
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+            <span className="truncate">
+              Indexing <strong>{activeJobs[0].filename}</strong>
+              {activeJobs[0].chunks_total > 0
+                ? ` (${activeJobs[0].chunks_done}/${activeJobs[0].chunks_total} chunks)`
+                : ` (${activeJobs[0].stage}…)`}
+            </span>
+          </span>
+          <span className="shrink-0 font-medium underline">View status</span>
+        </Link>
+      )}
 
       {/* Messages area */}
       <div className="flex-1 overflow-y-auto px-4 py-6">
@@ -129,32 +180,80 @@ export function ChatPage({ onCitationClick }: ChatPageProps) {
           )}
 
           {noDocuments && messages.length === 0 && (
-            <div className="mx-auto max-w-md rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-900">
-              <FileUp className="mx-auto h-10 w-10 text-indigo-600 dark:text-indigo-400" />
-              <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-slate-100">
-                No documents uploaded yet
-              </h2>
-              <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
-                KnowFlow answers strictly from your uploaded study materials with verifiable citations.
-              </p>
-              <Link
-                to="/documents"
-                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700"
-              >
-                Upload documents
-              </Link>
+            <div className="space-y-4">
+              <OnboardingFlowBar
+                docCount={0}
+                isIndexing={activeJobs.length > 0}
+                activePage="chat"
+              />
+              <div className="mx-auto max-w-md rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-900">
+                <FileUp className="mx-auto h-10 w-10 text-indigo-600 dark:text-indigo-400" />
+                <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Start by uploading a document
+                </h2>
+                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+                  KnowFlow answers strictly from your uploaded PDF, TXT, or Markdown notes with
+                  verifiable source citations.
+                </p>
+                <Link
+                  to="/documents"
+                  className="mt-4 inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700"
+                >
+                  Upload documents
+                </Link>
+              </div>
             </div>
           )}
 
           {!noDocuments && messages.length === 0 && !sessionQuery.isLoading && (
-            <div className="mx-auto max-w-md py-12 text-center">
-              <BookOpenCheck className="mx-auto h-10 w-10 text-indigo-500" />
-              <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-slate-100">
-                Ask a question about your notes
-              </h2>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                Answers stream live with clickable <span className="font-mono">[n]</span> citation chips linked to source chunks.
-              </p>
+            <div className="mx-auto max-w-xl space-y-5 py-8 text-center">
+              <div>
+                <BookOpenCheck className="mx-auto h-10 w-10 text-indigo-500" />
+                <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Ask a question about your notes
+                </h2>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                  Answers stream live with clickable <span className="font-mono">[n]</span> citation
+                  chips linked to source chunks.
+                </p>
+              </div>
+
+              {docs.length > 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  {docs.slice(0, 5).map((doc) => (
+                    <Link
+                      key={doc.id}
+                      to="/documents"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700 transition hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                    >
+                      <FileText className="h-3 w-3 text-indigo-600 dark:text-indigo-400" />
+                      <span className="max-w-[180px] truncate">{doc.original_name}</span>
+                    </Link>
+                  ))}
+                  {docs.length > 5 && (
+                    <Link
+                      to="/documents"
+                      className="text-xs text-slate-500 hover:underline dark:text-slate-400"
+                    >
+                      +{docs.length - 5} more
+                    </Link>
+                  )}
+                </div>
+              )}
+
+              <div className="grid gap-2 text-left sm:grid-cols-2">
+                {STARTER_PROMPTS.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    disabled={isStreaming}
+                    onClick={() => void sendMessage(prompt, overrides)}
+                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-700 transition hover:border-indigo-400 hover:bg-indigo-50/50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-700 dark:hover:bg-indigo-950/30"
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 

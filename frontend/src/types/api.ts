@@ -14,6 +14,31 @@ export interface IngestResponse {
   document: DocumentItem
   chunks_created: number
   message: string
+  warning?: string | null
+}
+
+export type IngestionStage =
+  | 'queued'
+  | 'extracting'
+  | 'chunking'
+  | 'embedding'
+  | 'indexing'
+  | 'done'
+  | 'error'
+
+export interface IngestionJob {
+  job_id: string
+  filename: string
+  stage: IngestionStage
+  chunks_done: number
+  chunks_total: number
+  pages_total: number
+  empty_pages: number
+  document: DocumentItem | null
+  warning: string | null
+  error: string | null
+  elapsed_ms: number
+  created_at: number
 }
 
 export interface DeleteResponse {

@@ -4,6 +4,7 @@ import type {
   DocumentItem,
   EvalRunDetail,
   EvalRunSummary,
+  IngestionJob,
   IngestResponse,
   QueryRequest,
   QueryResponse,
@@ -130,6 +131,64 @@ export function uploadDocumentWithProgress(
     form.append('file', file)
     xhr.send(form)
   })
+}
+
+export function startDocumentUploadWithProgress(
+  file: File,
+  onProgress: (percent: number) => void,
+  signal?: AbortSignal,
+): Promise<IngestionJob> {
+  return new Promise<IngestionJob>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `${API_BASE_URL}/documents/async`)
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) {
+        onProgress(Math.round((event.loaded / event.total) * 100))
+      }
+    }
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as IngestionJob)
+        } catch {
+          reject(new ApiError(xhr.status, 'Invalid response from server.'))
+        }
+        return
+      }
+      reject(
+        new ApiError(
+          xhr.status,
+          extractDetail(xhr.responseText, `${xhr.status} ${xhr.statusText}`),
+        ),
+      )
+    }
+
+    xhr.onerror = () => {
+      reject(new ApiError(0, 'Network error while uploading file.'))
+    }
+
+    xhr.onabort = () => {
+      reject(new DOMException('Upload aborted', 'AbortError'))
+    }
+
+    if (signal) {
+      signal.addEventListener('abort', () => xhr.abort(), { once: true })
+    }
+
+    const form = new FormData()
+    form.append('file', file)
+    xhr.send(form)
+  })
+}
+
+export function listIngestionJobs(): Promise<IngestionJob[]> {
+  return request<IngestionJob[]>('GET', '/documents/jobs')
+}
+
+export function getIngestionJob(jobId: string): Promise<IngestionJob> {
+  return request<IngestionJob>('GET', `/documents/jobs/${encodeURIComponent(jobId)}`)
 }
 
 export function deleteDocument(id: number): Promise<DeleteResponse> {
