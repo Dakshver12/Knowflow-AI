@@ -1,12 +1,12 @@
 @echo off
 REM ---------------------------------------------------------------
-REM  KnowFlow-AI one-click start (Windows). Double-click or run: start.bat
-REM  First run installs dependencies (the backend install is large).
-REM  If port 8000 is blocked (WinError 10013), change BACKEND_PORT below.
+REM  KnowFlow-AI single-server start (Windows). Double-click or run: start.bat
+REM  Builds the React frontend once into frontend\dist and serves it
+REM  directly from FastAPI — one window, one port, zero CORS setup.
+REM  If port 8000 is blocked (WinError 10013), change PORT below.
 REM ---------------------------------------------------------------
 setlocal
-set BACKEND_PORT=8000
-set FRONTEND_PORT=5173
+set PORT=8000
 
 cd /d "%~dp0"
 
@@ -28,19 +28,22 @@ if not exist backend\.venv (
   call backend\.venv\Scripts\activate
 )
 
-if not exist frontend\node_modules (
-  echo Installing frontend dependencies...
+if not exist frontend\dist\index.html (
+  if not exist frontend\node_modules (
+    echo Installing frontend dependencies...
+    pushd frontend
+    call npm install || exit /b 1
+    popd
+  )
+  echo Building frontend bundle...
   pushd frontend
-  call npm install || exit /b 1
+  set VITE_API_URL=
+  call npm run build || exit /b 1
   popd
 )
 
-echo Starting backend on port %BACKEND_PORT% and frontend on port %FRONTEND_PORT%...
-start "KnowFlow backend" cmd /k "cd /d %~dp0backend && call .venv\Scripts\activate && uvicorn app.main:app --reload --port %BACKEND_PORT%"
-start "KnowFlow frontend" cmd /k "cd /d %~dp0frontend && set VITE_API_URL=http://localhost:%BACKEND_PORT%&& set VITE_PROXY_TARGET=http://localhost:%BACKEND_PORT%&& npm run dev -- --port %FRONTEND_PORT%"
-
-timeout /t 6 >nul
-start http://localhost:%FRONTEND_PORT%
-echo.
-echo Two windows opened (backend, frontend). Close them to stop the app.
+echo Starting KnowFlow-AI on http://localhost:%PORT% ...
+start "" http://localhost:%PORT%
+cd /d "%~dp0backend"
+uvicorn app.main:app --port %PORT%
 endlocal

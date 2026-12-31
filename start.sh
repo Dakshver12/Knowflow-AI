@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# KnowFlow-AI one-command start (macOS / Linux): ./start.sh
-# First run installs dependencies. Ctrl+C stops both servers.
+# KnowFlow-AI single-server start (macOS / Linux): ./start.sh
+# Builds frontend/dist once and serves both UI and API from FastAPI.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-BACKEND_PORT="${BACKEND_PORT:-8000}"
-FRONTEND_PORT="${FRONTEND_PORT:-5173}"
+PORT="${PORT:-8000}"
 
 if [ ! -f backend/.env ]; then
   cp backend/.env.example backend/.env
@@ -19,19 +18,15 @@ if [ ! -d backend/.venv ]; then
   backend/.venv/bin/pip install -r backend/requirements.txt
 fi
 
-if [ ! -d frontend/node_modules ]; then
-  echo "Installing frontend dependencies..."
-  (cd frontend && npm install)
+if [ ! -f frontend/dist/index.html ]; then
+  if [ ! -d frontend/node_modules ]; then
+    echo "Installing frontend dependencies..."
+    (cd frontend && npm install)
+  fi
+  echo "Building frontend bundle..."
+  (cd frontend && VITE_API_URL="" npm run build)
 fi
 
-cleanup() { kill "${BACK_PID:-}" "${FRONT_PID:-}" 2>/dev/null || true; }
-trap cleanup EXIT INT TERM
-
-(cd backend && .venv/bin/uvicorn app.main:app --reload --port "$BACKEND_PORT") &
-BACK_PID=$!
-(cd frontend && VITE_API_URL="http://localhost:$BACKEND_PORT" VITE_PROXY_TARGET="http://localhost:$BACKEND_PORT" npm run dev -- --port "$FRONTEND_PORT") &
-FRONT_PID=$!
-
-echo "Backend:  http://localhost:$BACKEND_PORT/docs"
-echo "Frontend: http://localhost:$FRONTEND_PORT"
-wait
+echo "KnowFlow-AI: http://localhost:$PORT (API docs: http://localhost:$PORT/docs)"
+cd backend
+exec .venv/bin/uvicorn app.main:app --port "$PORT"

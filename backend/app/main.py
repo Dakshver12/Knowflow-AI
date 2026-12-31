@@ -6,11 +6,14 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 import logging
 import os
+from pathlib import Path
 import sys
 import threading
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.chunks import router as chunks_router
 from app.api.documents import router as documents_router
@@ -94,3 +97,57 @@ def root() -> dict:
 @app.get("/health", tags=["health"])
 def health_check() -> dict:
     return {"status": "ok"}
+
+
+# ------------------------------------------------------------------ #
+# Optional single-server SPA hosting (serves frontend/dist when built)
+# ------------------------------------------------------------------ #
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+_RESERVED_HTML_PREFIXES = ("/docs", "/redoc", "/openapi.json", "/health", "/assets/")
+
+
+def _spa_index_path() -> Path | None:
+    index_file = FRONTEND_DIST / "index.html"
+    return index_file if index_file.is_file() else None
+
+
+def _resolve_static_file(full_path: str) -> Path | None:
+    if not full_path or not FRONTEND_DIST.is_dir():
+        return None
+    root = FRONTEND_DIST.resolve()
+    candidate = (root / full_path).resolve()
+    if not candidate.is_relative_to(root) or not candidate.is_file():
+        return None
+    return candidate
+
+
+@app.middleware("http")
+async def serve_spa_for_html_navigation(request: Request, call_next):
+    """Serve React index.html on browser page loads, even on shared API routes."""
+    index_file = _spa_index_path()
+    if (
+        index_file is not None
+        and request.method == "GET"
+        and "text/html" in request.headers.get("accept", "").lower()
+        and not request.url.path.startswith(_RESERVED_HTML_PREFIXES)
+    ):
+        static_file = _resolve_static_file(request.url.path.lstrip("/"))
+        if static_file is not None:
+            return FileResponse(static_file)
+        return FileResponse(index_file)
+    return await call_next(request)
+
+
+if (FRONTEND_DIST / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIST / "assets")), name="assets")
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def spa_fallback(full_path: str):
+    static_file = _resolve_static_file(full_path)
+    if static_file is not None:
+        return FileResponse(static_file)
+    index_file = _spa_index_path()
+    if index_file is not None and not Path(full_path).suffix:
+        return FileResponse(index_file)
+    raise HTTPException(status_code=404, detail="Not Found")
