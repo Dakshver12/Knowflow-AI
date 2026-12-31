@@ -14,6 +14,7 @@ from app.api.chunks import router as chunks_router
 from app.api.documents import router as documents_router
 from app.api.eval import router as eval_router
 from app.api.query import router as query_router
+from app.api.quiz import router as quiz_router
 from app.core.settings import settings
 from app.db.session import init_db
 from app.retrieval.bm25_index import bm25_index
@@ -73,6 +74,7 @@ app.include_router(documents_router)
 app.include_router(query_router)
 app.include_router(chunks_router)
 app.include_router(eval_router)
+app.include_router(quiz_router)
 
 
 @app.get("/health", tags=["health"])

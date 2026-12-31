@@ -86,6 +86,23 @@ class Settings(BaseSettings):
     llm_timeout_seconds: int = Field(default=60, gt=0)
 
     # ------------------------------------------------------------------ #
+    # Quiz generation
+    # ------------------------------------------------------------------ #
+    quiz_max_questions: int = Field(
+        default=15, gt=0, le=50, description="Upper bound on questions per quiz request"
+    )
+    quiz_min_chunk_chars: int = Field(
+        default=200,
+        gt=0,
+        description="Chunks shorter than this are skipped when sampling quiz passages",
+    )
+    quiz_min_evidence_chars: int = Field(
+        default=20,
+        gt=0,
+        description="Minimum length of the verbatim evidence quote a question must carry",
+    )
+
+    # ------------------------------------------------------------------ #
     # Hybrid retrieval (BM25 + dense, fused with RRF)
     # ------------------------------------------------------------------ #
     hybrid_retrieval: bool = Field(

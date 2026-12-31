@@ -9,6 +9,7 @@ A grounded RAG (Retrieval-Augmented Generation) study assistant that answers que
 - **Hybrid Retrieval + Optional Reranking**: Combines dense FAISS vector search and sparse BM25 retrieval fused via Reciprocal Rank Fusion (RRF), with an optional cross-encoder reranker (`BAAI/bge-reranker-base`).
 - **Real Token Streaming**: `POST /query/stream` runs retrieval first, emits a `metadata` SSE event, streams real provider tokens via `token` events, and finishes with a `done` event containing parsed citations, token counts, and latency.
 - **Persistent Sessions**: Multi-turn chat sessions stored in SQLite with full per-message citation persistence (`citations_json`), auto-generated titles, rename, and delete.
+- **Grounded Quiz Generation**: `POST /quiz` builds multiple-choice and short-answer questions from selected documents. Each question carries a verbatim evidence quote that the server verifies against the stored chunk text; questions that fail validation are discarded and counted, so groundedness is checked in code rather than trusted from the model. The `/quiz` page lets you take the quiz and open each question's source.
 - **Evaluation Harness & Dashboard**: CLI runner (`eval/run.py`) outputting per-run JSON metrics and a React `/eval` dashboard with charts and side-by-side run comparisons.
 
 ## Architecture
@@ -26,7 +27,7 @@ flowchart LR
     RET["Hybrid Retriever (FAISS + BM25 + RRF)"]
     RNK["Optional Cross-Encoder Reranker"]
     RW["Query Rewriter & LRU Cache"]
-    LLM["LLM Wrapper (Anthropic / OpenAI)"]
+    LLM["LLM Wrapper (Anthropic / OpenAI-compatible)"]
     CP["Citation Parser & Refusal Detector"]
   end
 
@@ -94,7 +95,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. In development, Vite also proxies `/documents`, `/query`, `/sessions`, `/chunks`, `/eval`, and `/health` to `http://localhost:8000`.
+Open `http://localhost:5173`. In development, Vite also proxies `/documents`, `/query`, `/quiz`, `/sessions`, `/chunks`, `/eval`, and `/health` to `http://localhost:8000` (browser page loads of those paths still get the app). If your backend runs on another port, set `VITE_PROXY_TARGET` in `frontend/.env`, e.g. `VITE_PROXY_TARGET=http://localhost:8001`.
 
 ### 3. Docker Compose (Production-like Local Stack)
 
@@ -122,11 +123,14 @@ All backend configuration lives in `backend/app/core/settings.py`. Key variables
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `LLM_PROVIDER` | `anthropic` | `anthropic` or `openai` |
+| `LLM_PROVIDER` | `anthropic` | `anthropic` or `openai` (use `openai` + `OPENAI_BASE_URL` for Groq or any OpenAI-compatible API) |
 | `ANTHROPIC_API_KEY` | `""` | Anthropic API key |
 | `ANTHROPIC_MODEL` | `claude-3-5-haiku-20241022` | Anthropic model name |
 | `OPENAI_API_KEY` | `""` | OpenAI API key (when `LLM_PROVIDER=openai`) |
-| `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model name |
+| `OPENAI_BASE_URL` | `""` | Optional OpenAI-compatible endpoint, e.g. `https://api.groq.com/openai/v1` |
+| `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI-compatible model name |
+| `LLM_MAX_TOKENS` | `1024` | Output token cap. Raise to 2048-4096 for reasoning models and quizzes |
+| `QUIZ_MAX_QUESTIONS` | `15` | Upper bound on questions per quiz request |
 | `EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5` | Sentence-transformers embedding model |
 | `FAISS_INDEX_TYPE` | `hnsw` | `hnsw` or `flat` |
 | `HYBRID_RETRIEVAL` | `true` | Enable BM25 + dense RRF fusion |
@@ -192,6 +196,7 @@ Results are written to `eval/results/run_<timestamp>_<name>.json` and displayed 
 | `GET` | `/documents` | List indexed documents |
 | `DELETE` | `/documents/{id}` | Delete a document and its chunks/vectors |
 | `POST` | `/query` | Non-streaming RAG query |
+| `POST` | `/quiz` | Generate grounded MCQ / short-answer questions (each with citation + verified evidence quote) |
 | `POST` | `/query/stream` | Streaming SSE RAG query (`metadata`, `token`, `done`, `error`) |
 | `POST` | `/sessions` | Create a chat session |
 | `GET` | `/sessions` | List chat sessions |
@@ -209,3 +214,7 @@ Results are written to `eval/results/run_<timestamp>_<name>.json` and displayed 
 | Run | Config | Recall@1 | Recall@3 | Recall@5 | MRR | nDCG@5 | Groundedness | Hallucination Rate | Abstention Acc. | Avg Latency |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | *TODO* | *TODO* | *TODO* | *TODO* | *TODO* | *TODO* | *TODO* | *TODO* | *TODO* | *TODO* | *TODO* |
+
+## License
+
+MIT — see [LICENSE](LICENSE). Replace `<YOUR NAME>` in the license file with your name.

@@ -6,6 +6,7 @@ import {
   BookOpen,
   Check,
   FileText,
+  GraduationCap,
   MessageSquare,
   Moon,
   Pencil,
@@ -135,6 +136,10 @@ export function SessionSidebar({ dark, onToggleDark, onNavigate }: SessionSideba
         <NavLink to="/documents" className={navClass} onClick={onNavigate}>
           <FileText className="h-4 w-4" />
           Documents
+        </NavLink>
+        <NavLink to="/quiz" className={navClass} onClick={onNavigate}>
+          <GraduationCap className="h-4 w-4" />
+          Quiz
         </NavLink>
         <NavLink to="/eval" className={navClass} onClick={onNavigate}>
           <BarChart3 className="h-4 w-4" />

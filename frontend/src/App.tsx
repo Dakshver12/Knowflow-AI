@@ -10,6 +10,9 @@ const ChatPage = lazy(() =>
 const DocumentsPage = lazy(() =>
   import('./pages/DocumentsPage').then((mod) => ({ default: mod.DocumentsPage })),
 )
+const QuizPage = lazy(() =>
+  import('./pages/QuizPage').then((mod) => ({ default: mod.QuizPage })),
+)
 const EvalPage = lazy(() =>
   import('./pages/EvalPage').then((mod) => ({ default: mod.EvalPage })),
 )
@@ -43,6 +46,7 @@ export default function App() {
             element={<ChatPage onCitationClick={setActiveCitation} />}
           />
           <Route path="/documents" element={<DocumentsPage />} />
+          <Route path="/quiz" element={<QuizPage onCitationClick={setActiveCitation} />} />
           <Route path="/eval" element={<EvalPage />} />
           <Route path="*" element={<Navigate to="/chat" replace />} />
         </Routes>

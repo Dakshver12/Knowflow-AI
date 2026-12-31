@@ -7,6 +7,8 @@ import type {
   IngestResponse,
   QueryRequest,
   QueryResponse,
+  QuizRequest,
+  QuizResponse,
   SessionDetail,
   SessionItem,
   SseEvent,
@@ -210,4 +212,12 @@ export function listEvalRuns(): Promise<EvalRunSummary[]> {
 
 export function getEvalRun(runId: string): Promise<EvalRunDetail> {
   return request<EvalRunDetail>('GET', `/eval/runs/${encodeURIComponent(runId)}`)
+}
+
+// ------------------------------------------------------------------ //
+// Quiz
+// ------------------------------------------------------------------ //
+
+export function generateQuiz(body: QuizRequest, signal?: AbortSignal): Promise<QuizResponse> {
+  return request<QuizResponse>('POST', '/quiz', body, signal)
 }

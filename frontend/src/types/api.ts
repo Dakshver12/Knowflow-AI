@@ -193,3 +193,47 @@ export interface QueryOverrides {
   use_hybrid: boolean
   use_reranker: boolean
 }
+
+// ------------------------------------------------------------------ //
+// Quiz
+// ------------------------------------------------------------------ //
+
+export type QuizQuestionType = 'mcq' | 'short'
+
+export interface QuizRequest {
+  doc_ids?: number[]
+  num_questions: number
+  question_types: QuizQuestionType[]
+}
+
+export interface QuizCitation {
+  chunk_id: number
+  doc_id: number
+  doc_name: string
+  page: number
+  snippet: string
+}
+
+export interface QuizQuestion {
+  id: number
+  type: QuizQuestionType
+  question: string
+  options: string[] | null
+  answer: string
+  answer_index: number | null
+  explanation: string
+  evidence: string
+  citation: QuizCitation
+}
+
+export interface QuizResponse {
+  questions: QuizQuestion[]
+  requested: number
+  generated: number
+  dropped: number
+  dropped_reasons: string[]
+  model: string
+  input_tokens: number
+  output_tokens: number
+  latency_ms: number
+}
