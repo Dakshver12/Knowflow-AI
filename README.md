@@ -56,6 +56,18 @@ flowchart LR
   API -- "GET /eval/runs" --> EVAL
 ```
 
+## Quick Start (one command)
+
+| Option | Command | Opens at |
+| --- | --- | --- |
+| Windows | double-click `start.bat` (or run it in a terminal) | `http://localhost:5173` |
+| macOS / Linux | `./start.sh` | `http://localhost:5173` |
+| Docker | `docker compose up --build` | `http://localhost` |
+
+On the first run the script creates `backend/.env` from the example and stops so you can add your API key, then installs dependencies and starts both servers. If port 8000 is blocked on your machine (`WinError 10013`), change `BACKEND_PORT` at the top of `start.bat`.
+
+The backend (Python API) and frontend (React app) are separate processes by design; the scripts just start both for you. The manual steps are below.
+
 ## Setup
 
 ### Prerequisites
