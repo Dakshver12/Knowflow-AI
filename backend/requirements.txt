@@ -22,8 +22,8 @@ numpy==1.26.4
 faiss-cpu==1.8.0               # swap for faiss-gpu if CUDA available
 
 # ── LLM providers (install the one you use) ────────────────────────
-anthropic==0.29.0
-# openai==1.35.0               # uncomment to use OpenAI instead
+# anthropic==0.29.0
+openai==1.35.0               # uncomment to use OpenAI instead
 
 # ── Dev / test ─────────────────────────────────────────────────────
 pytest==8.2.2

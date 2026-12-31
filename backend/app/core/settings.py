@@ -66,15 +66,19 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------ #
     # LLM / Generation
     # ------------------------------------------------------------------ #
-    llm_provider: Literal["anthropic", "openai"] = Field(
+    llm_provider: Literal["anthropic", "openai", "groq"] = Field(
         default="anthropic",
-        description="LLM provider to use",
+        description="LLM provider to use ('anthropic', 'openai', or OpenAI-compatible 'groq')",
     )
     # Anthropic
     anthropic_api_key: str = Field(default="", description="Anthropic API key")
     anthropic_model: str = Field(default="claude-3-5-haiku-20241022")
-    # OpenAI (alternative)
+    # OpenAI / OpenAI-compatible (e.g. Groq)
     openai_api_key: str = Field(default="")
+    openai_base_url: str = Field(
+        default="",
+        description="Optional OpenAI-compatible API base URL (e.g. https://api.groq.com/openai/v1)",
+    )
     openai_model: str = Field(default="gpt-4o-mini")
 
     llm_max_tokens: int = Field(default=1024, gt=0)

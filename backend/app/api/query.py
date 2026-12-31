@@ -350,14 +350,17 @@ def rename_session(
     return SessionOut(id=sess.id, title=sess.title)
 
 
-@router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/sessions/{session_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_model=None,
+)
 def delete_session(session_id: int, db: Session = Depends(get_db)) -> None:
     sess = db.get(ChatSession, session_id)
     if sess is None:
         raise HTTPException(status_code=404, detail=f"Session {session_id} not found.")
     db.delete(sess)
     db.commit()
-
 
 # ------------------------------------------------------------------ #
 # Core pipeline helper (non-streaming)

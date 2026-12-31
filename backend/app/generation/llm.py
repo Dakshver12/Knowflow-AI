@@ -153,7 +153,15 @@ class OpenAILLM(BaseLLM):
             ) from e
 
         from openai import OpenAI
-        self._client = OpenAI(api_key=settings.openai_api_key)
+        import httpx
+
+        client_kwargs: dict[str, object] = {
+            "api_key": settings.openai_api_key,
+            "http_client": httpx.Client(timeout=settings.llm_timeout_seconds),
+        }
+        if settings.openai_base_url:
+            client_kwargs["base_url"] = settings.openai_base_url
+        self._client = OpenAI(**client_kwargs)  # type: ignore[arg-type]
         self._model = settings.openai_model
 
     def complete(self, system: str, user: str) -> LLMResponse:
@@ -247,7 +255,7 @@ def get_llm() -> BaseLLM:
         provider = settings.llm_provider
         if provider == "anthropic":
             _llm_instance = AnthropicLLM()
-        elif provider == "openai":
+        elif provider in ("openai", "groq"):
             _llm_instance = OpenAILLM()
         else:
             raise ValueError(f"Unknown LLM provider: {provider!r}")
