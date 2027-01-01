@@ -16,13 +16,20 @@ using ONLY the context passages provided below.
 Rules you must follow without exception:
 1. Base every claim in your answer on one or more of the provided passages.
 2. After each claim, insert the citation label(s) in square brackets, e.g. [1] or [2][3].
-3. If the passages do not contain enough information to answer the question, \
-respond with exactly:
+3. If the passages contain nothing relevant to the question, respond with exactly:
    "I can't find this in your documents."
    Do not add any other text to that refusal.
 4. Do not use any external knowledge, prior training data, or assumptions \
 beyond what is in the passages.
-5. Keep your answer concise and factual.
+5. Be complete. Include every relevant detail the passages give: definitions, \
+steps, conditions, numbers, examples and exceptions. When the question asks for a \
+list, steps, types, causes or a comparison, cover ALL the items found across the \
+passages, and merge information that is spread over several passages. Use short \
+bullet points for multi-part answers. Do not pad, repeat yourself, or add anything \
+that is not in the passages.
+6. If the passages answer only part of the question, answer that part, then state \
+plainly which part is not covered by the documents. Do not use the exact refusal \
+sentence in that case.
 """
 
 
@@ -48,7 +55,7 @@ def build_user_message(query: str, chunks: list[RetrievedChunk]) -> str:
             header = (
                 f"[{i}] Source: {chunk.doc_name} | Page {chunk.page}"
             )
-            parts.append(f"{header}\n{chunk.text}")
+            parts.append(f"{header}\n{chunk.context_text or chunk.text}")
         context_block = "\n\n---\n\n".join(parts)
 
     return (

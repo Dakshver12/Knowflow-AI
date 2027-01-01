@@ -164,6 +164,7 @@ export function useStreamingChat({
                       latencyMs: event.latency_ms,
                       model: event.model,
                       cacheHit: event.cache_hit,
+                      truncated: event.truncated ?? false,
                       streaming: false,
                     }
                   : m,

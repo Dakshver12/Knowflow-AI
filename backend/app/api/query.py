@@ -31,6 +31,7 @@ from app.generation.citation_parser import Citation, is_refusal, parse_citations
 from app.generation.llm import LLMResponse, LLMStreamEvent, get_llm
 from app.generation.prompt import SYSTEM_PROMPT, build_user_message
 from app.generation.query_rewriter import rewrite_query
+from app.retrieval.context_expansion import expand_context
 from app.retrieval.hybrid import hybrid_retrieve
 from app.retrieval.reranker import rerank
 from app.retrieval.retriever import RetrievalError, RetrievedChunk, retrieve
@@ -76,6 +77,7 @@ class QueryResponse(BaseModel):
     model: str
     cache_hit: bool
     session_id: int | None
+    truncated: bool = False  # answer stopped at the output-token limit
 
 
 class SessionCreate(BaseModel):
@@ -277,6 +279,11 @@ def _retrieve_and_rerank(
     else:
         chunks = chunks[:top_k]
 
+    try:
+        chunks = expand_context(chunks, db)
+    except Exception:  # noqa: BLE001 - expansion is an enhancement, never fatal
+        logger.exception("Context expansion failed; continuing with un-expanded chunks")
+
     return chunks, use_hybrid, use_reranker
 
 
@@ -447,9 +454,12 @@ def _run_pipeline(
         model=llm_response.model,
         cache_hit=False,
         session_id=session_id,
+        truncated=llm_response.truncated,
     )
 
-    query_cache.set(standalone_query, all_doc_ids, response.model_dump())
+    # Never cache a cut-off answer: it would be served again for repeat questions.
+    if not llm_response.truncated:
+        query_cache.set(standalone_query, all_doc_ids, response.model_dump())
     return response, False
 
 
@@ -488,7 +498,10 @@ async def query_stream(
     t_start = time.monotonic()
     session_id = request.session_id
 
-    standalone_query, all_doc_ids, _ = _prepare_context(request, db)
+    # _prepare_context may call the LLM (follow-up rewriting) and _retrieve_and_rerank
+    # embeds the query and searches FAISS. Both block, so run them in a worker thread
+    # instead of on the event loop, which would freeze every other request.
+    standalone_query, all_doc_ids, _ = await asyncio.to_thread(_prepare_context, request, db)
 
     # Fast path: cache hit
     cached = query_cache.get(standalone_query, all_doc_ids)
@@ -542,6 +555,7 @@ async def query_stream(
                 "model": response.model,
                 "cache_hit": True,
                 "session_id": session_id,
+                "truncated": False,
             })
 
         return StreamingResponse(
@@ -554,7 +568,9 @@ async def query_stream(
         )
 
     # Normal path: retrieve/rerank first, then stream LLM tokens
-    chunks, use_hybrid, use_reranker = _retrieve_and_rerank(request, standalone_query, db)
+    chunks, use_hybrid, use_reranker = await asyncio.to_thread(
+        _retrieve_and_rerank, request, standalone_query, db
+    )
     candidate_citations = _chunks_to_candidate_citations(chunks)
     user_message = build_user_message(standalone_query, chunks)
 
@@ -585,6 +601,7 @@ async def query_stream(
         output_tokens = 0
         model = ""
         stream_iter: Iterator[LLMStreamEvent] | None = None
+        truncated = False
 
         try:
             stream_iter = iter(llm.stream(system=SYSTEM_PROMPT, user=user_message))
@@ -605,6 +622,7 @@ async def query_stream(
                     input_tokens = event.input_tokens
                     output_tokens = event.output_tokens
                     model = event.model
+                    truncated = event.truncated
         except (TimeoutError, RuntimeError) as exc:
             logger.warning("LLM streaming error for query %r: %s", standalone_query, exc)
             yield _sse({"type": "error", "message": str(exc)})
@@ -658,8 +676,10 @@ async def query_stream(
             model=model,
             cache_hit=False,
             session_id=session_id,
+            truncated=truncated,
         )
-        query_cache.set(standalone_query, all_doc_ids, response.model_dump())
+        if not truncated:
+            query_cache.set(standalone_query, all_doc_ids, response.model_dump())
 
         yield _sse({
             "type": "done",
@@ -671,6 +691,7 @@ async def query_stream(
             "model": model,
             "cache_hit": False,
             "session_id": session_id,
+            "truncated": truncated,
         })
 
     return StreamingResponse(

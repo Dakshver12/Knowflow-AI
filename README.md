@@ -141,13 +141,16 @@ All backend configuration lives in `backend/app/core/settings.py`. Key variables
 | `OPENAI_API_KEY` | `""` | OpenAI API key (when `LLM_PROVIDER=openai`) |
 | `OPENAI_BASE_URL` | `""` | Optional OpenAI-compatible endpoint, e.g. `https://api.groq.com/openai/v1` |
 | `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI-compatible model name |
-| `LLM_MAX_TOKENS` | `1024` | Output token cap. Raise to 2048-4096 for reasoning models and quizzes |
+| `LLM_MAX_TOKENS` | `2048` | Output token cap. Raise to 2048-4096 for reasoning models and quizzes |
 | `QUIZ_MAX_QUESTIONS` | `15` | Upper bound on questions per quiz request |
 | `EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5` | Sentence-transformers embedding model |
 | `FAISS_INDEX_TYPE` | `hnsw` | `hnsw` or `flat` |
 | `HYBRID_RETRIEVAL` | `true` | Enable BM25 + dense RRF fusion |
 | `RERANKER_ENABLED` | `false` | Enable cross-encoder reranking |
-| `RETRIEVAL_TOP_K` | `5` | Default number of chunks retrieved |
+| `RETRIEVAL_TOP_K` | `6` | Default number of chunks retrieved |
+| `CHUNK_SIZE` / `CHUNK_OVERLAP` | `800` / `120` | Chunk size and overlap in characters. Changing these requires re-uploading documents |
+| `CONTEXT_NEIGHBOR_WINDOW` | `1` | Neighbouring chunks added each side of a retrieved chunk before generation (`0` = off) |
+| `MAX_CONTEXT_CHARS` | `14000` | Character budget for all context sent to the LLM |
 | `RETRIEVAL_MIN_SCORE` | `0.30` | Minimum dense similarity score |
 | `CACHE_ENABLED` | `true` | In-memory LRU query result cache |
 | `DB_URL` | `sqlite:///data/rag.db` | SQLAlchemy database URL |
@@ -189,6 +192,18 @@ python -m eval.run --dry-run
 ```
 
 Results are written to `eval/results/run_<timestamp>_<name>.json` and displayed automatically on the `/eval` dashboard.
+
+## Troubleshooting: incomplete answers
+
+If answers miss information that is in your documents, work through these in order:
+
+1. **Look for the amber "cut off" notice under the answer.** It means the model hit `LLM_MAX_TOKENS` mid-answer. Reasoning models (for example `gpt-oss-20b`) spend part of that limit on thinking, so raise it to 4096.
+2. **Check your `backend/.env`.** Values there override the code defaults. An `.env` created from an older `.env.example` keeps `CHUNK_SIZE=512`, `RETRIEVAL_TOP_K=5` and `LLM_MAX_TOKENS=1024`.
+3. **Re-upload your documents after changing `CHUNK_SIZE` / `CHUNK_OVERLAP`.** Existing documents keep the chunks they were indexed with.
+4. **Ask narrower questions.** Retrieval returns the few passages most similar to the question, so "explain the whole chapter" cannot see the whole chapter. Ask for one topic at a time, or raise `top_k` in the chat's advanced settings.
+5. **Scanned PDFs have no text.** If a PDF is image-only, the upload is rejected with an OCR message; pages without text inside an otherwise normal PDF are skipped and reported.
+
+**How completeness is improved.** Retrieval stays precise with small chunks, then each retrieved chunk is widened with its neighbours from the same document (`CONTEXT_NEIGHBOR_WINDOW`) before the LLM sees it. Touching windows are merged so no text is sent twice, and citations still point at the chunk that matched. The prompt asks the model to cover every relevant detail and to say which part of a question the documents do not answer, instead of refusing outright.
 
 ## Design Decisions
 

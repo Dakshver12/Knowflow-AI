@@ -28,8 +28,8 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------ #
     # Chunking
     # ------------------------------------------------------------------ #
-    chunk_size: int = Field(default=512, gt=0, description="Target chunk size in characters")
-    chunk_overlap: int = Field(default=64, ge=0, description="Overlap between consecutive chunks")
+    chunk_size: int = Field(default=800, gt=0, description="Target chunk size in characters")
+    chunk_overlap: int = Field(default=120, ge=0, description="Overlap between consecutive chunks")
 
     # ------------------------------------------------------------------ #
     # Embeddings
@@ -55,7 +55,19 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------ #
     # Retrieval
     # ------------------------------------------------------------------ #
-    retrieval_top_k: int = Field(default=5, gt=0, description="Number of chunks to retrieve")
+    retrieval_top_k: int = Field(default=6, gt=0, description="Number of chunks to retrieve")
+    context_neighbor_window: int = Field(
+        default=1,
+        ge=0,
+        le=3,
+        description="Neighbouring chunks (each side) added to every retrieved chunk "
+        "before generation, so answers are not built from isolated fragments. 0 disables.",
+    )
+    max_context_chars: int = Field(
+        default=14000,
+        gt=0,
+        description="Character budget for all context passages sent to the LLM",
+    )
     retrieval_min_score: float = Field(
         default=0.30,
         ge=0.0,
@@ -81,7 +93,11 @@ class Settings(BaseSettings):
     )
     openai_model: str = Field(default="gpt-4o-mini")
 
-    llm_max_tokens: int = Field(default=1024, gt=0)
+    llm_max_tokens: int = Field(
+        default=2048,
+        gt=0,
+        description="Output token cap. Reasoning models spend part of it on thinking.",
+    )
     llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     llm_timeout_seconds: int = Field(default=60, gt=0)
 

@@ -27,6 +27,7 @@ class LLMResponse:
     input_tokens: int = 0
     output_tokens: int = 0
     model: str = ""
+    truncated: bool = False  # True if the model hit the output-token limit mid-answer
 
 
 @dataclass(slots=True)
@@ -38,6 +39,7 @@ class LLMStreamEvent:
     input_tokens: int = 0
     output_tokens: int = 0
     model: str = ""
+    truncated: bool = False
 
 
 # ------------------------------------------------------------------ #
@@ -103,6 +105,7 @@ class AnthropicLLM(BaseLLM):
             input_tokens=response.usage.input_tokens,
             output_tokens=response.usage.output_tokens,
             model=response.model,
+            truncated=getattr(response, "stop_reason", None) == "max_tokens",
         )
 
     def stream(self, system: str, user: str) -> Iterator[LLMStreamEvent]:
@@ -126,6 +129,7 @@ class AnthropicLLM(BaseLLM):
                     input_tokens=final.usage.input_tokens if final.usage else 0,
                     output_tokens=final.usage.output_tokens if final.usage else 0,
                     model=final.model or self._model,
+                    truncated=getattr(final, "stop_reason", None) == "max_tokens",
                 )
         except anthropic.APITimeoutError as e:
             raise TimeoutError(
@@ -193,6 +197,7 @@ class OpenAILLM(BaseLLM):
             input_tokens=usage.prompt_tokens if usage else 0,
             output_tokens=usage.completion_tokens if usage else 0,
             model=response.model,
+            truncated=getattr(choice, "finish_reason", None) == "length",
         )
 
     def stream(self, system: str, user: str) -> Iterator[LLMStreamEvent]:
@@ -201,6 +206,7 @@ class OpenAILLM(BaseLLM):
         input_tokens = 0
         output_tokens = 0
         model = self._model
+        truncated = False
         try:
             stream = self._client.chat.completions.create(
                 model=self._model,
@@ -219,6 +225,8 @@ class OpenAILLM(BaseLLM):
                     model = chunk.model
                 choices = getattr(chunk, "choices", None) or []
                 if choices:
+                    if getattr(choices[0], "finish_reason", None) == "length":
+                        truncated = True
                     delta = getattr(choices[0], "delta", None)
                     content = getattr(delta, "content", None)
                     if content:
@@ -232,6 +240,7 @@ class OpenAILLM(BaseLLM):
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
                 model=model,
+                truncated=truncated,
             )
         except APITimeoutError as e:
             raise TimeoutError(

@@ -170,6 +170,11 @@ def run_question(
         else:
             chunks = chunks[: cfg.retrieval_top_k]
 
+        # --- Context expansion (same as production) ---
+        from app.retrieval.context_expansion import expand_context
+
+        chunks = expand_context(chunks, db_session)
+
         # --- Generation ---
         user_msg = build_user_message(question, chunks)
         llm_resp = llm.complete(system=SYSTEM_PROMPT, user=user_msg)
@@ -181,7 +186,7 @@ def run_question(
             question=question,
             answer=llm_resp.text,
             retrieved_chunk_ids=[c.chunk_id for c in chunks],
-            retrieved_chunk_texts=[c.text for c in chunks],
+            retrieved_chunk_texts=[c.context_text or c.text for c in chunks],  # what the LLM saw
             retrieved_chunk_scores=[c.score for c in chunks],
             is_refusal=is_refusal(llm_resp.text),
             input_tokens=llm_resp.input_tokens,

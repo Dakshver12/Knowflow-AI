@@ -30,6 +30,9 @@ class RetrievedChunk:
     chunk_index: int
     text: str
     score: float
+    # Anchor text plus neighbouring chunks (see retrieval/context_expansion.py).
+    # None means "use text as-is". Citations always refer to the anchor chunk.
+    context_text: str | None = None
 
 
 class RetrievalError(Exception):

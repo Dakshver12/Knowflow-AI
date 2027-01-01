@@ -75,6 +75,7 @@ export interface QueryResponse {
   model: string
   cache_hit: boolean
   session_id: number | null
+  truncated?: boolean
 }
 
 export interface SseMetadataEvent {
@@ -105,6 +106,7 @@ export interface SseDoneEvent {
   model: string
   cache_hit: boolean
   session_id: number | null
+  truncated?: boolean
 }
 
 export interface SseErrorEvent {
@@ -209,6 +211,8 @@ export interface UiMessage {
   latencyMs?: number
   model?: string
   cacheHit?: boolean
+  /** The model hit the output-token limit, so the answer may be incomplete. */
+  truncated?: boolean
   error?: string
 }
 

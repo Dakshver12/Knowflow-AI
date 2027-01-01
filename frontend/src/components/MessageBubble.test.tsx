@@ -88,4 +88,22 @@ describe('MessageBubble', () => {
       screen.getByText("I can't find this in your documents."),
     ).toBeInTheDocument()
   })
+  it('warns when an answer was cut off at the output limit', () => {
+    const base: UiMessage = {
+      id: 'm2',
+      role: 'assistant',
+      content: 'Photosynthesis has three stages: the light reactions, electron',
+      citations: [],
+      isRefusal: false,
+      streaming: false,
+    }
+    const { rerender } = render(
+      <MessageBubble message={{ ...base, truncated: true }} onCitationClick={vi.fn()} />,
+    )
+    expect(screen.getByRole('status').textContent).toMatch(/cut off/i)
+    expect(screen.getByRole('status').textContent).toMatch(/LLM_MAX_TOKENS/)
+
+    rerender(<MessageBubble message={{ ...base, truncated: false }} onCitationClick={vi.fn()} />)
+    expect(screen.queryByRole('status')).toBeNull()
+  })
 })

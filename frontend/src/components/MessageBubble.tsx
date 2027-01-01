@@ -1,4 +1,4 @@
-import { AlertCircle, Clock, Cpu, DatabaseZap, FileSearch, Sparkles } from 'lucide-react'
+import { AlertCircle, AlertTriangle, Clock, Cpu, DatabaseZap, FileSearch, Sparkles } from 'lucide-react'
 import type { Citation, UiMessage } from '../types'
 import { CitationChip } from './CitationChip'
 import { MessageMarkdown } from './MessageMarkdown'
@@ -70,6 +70,20 @@ export function MessageBubble({ message, onCitationClick }: MessageBubbleProps) 
             className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-indigo-500 align-middle"
             aria-label="Generating"
           />
+        )}
+
+        {message.truncated && !message.streaming && (
+          <div
+            role="status"
+            className="mt-3 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/35 dark:text-amber-200"
+          >
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              This answer was cut off because it reached the model&apos;s output limit, so it may be
+              incomplete. Ask for it in smaller parts, or raise <code>LLM_MAX_TOKENS</code> in
+              <code> backend/.env</code> (try 4096) and restart the backend.
+            </span>
+          </div>
         )}
 
         {message.error && (
