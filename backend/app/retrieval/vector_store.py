@@ -108,13 +108,10 @@ class VectorStore:
         code path identical for both index types.
         """
         with self._lock:
-            if not self._id_map:
-                return
-
             import faiss  # type: ignore[import]
 
             index = self._load_if_needed()
-            if index is None:
+            if index is None or not self._id_map:
                 return
 
             # Reconstruct all vectors then filter

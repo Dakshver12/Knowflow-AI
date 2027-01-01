@@ -78,3 +78,19 @@ def test_mismatched_index_and_id_map_resets_cleanly(tmp_path, monkeypatch):
 
     store = VectorStore()
     assert store.total_vectors() == 0
+
+
+def test_remove_loads_index_from_disk_before_checking_id_map(tmp_path, monkeypatch):
+    _install_fake_faiss(monkeypatch)
+    monkeypatch.setattr(settings, "index_dir", tmp_path)
+    monkeypatch.setattr(settings, "faiss_index_type", "flat")
+
+    first = VectorStore()
+    first.add(np.array([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]], dtype=np.float32), [10, 20])
+
+    # Fresh instance has empty _id_map until loaded from disk.
+    cold = VectorStore()
+    cold.remove_by_chunk_db_ids({10})
+
+    reloaded = VectorStore()
+    assert reloaded.total_vectors() == 1
