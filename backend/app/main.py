@@ -23,7 +23,7 @@ from app.api.quiz import router as quiz_router
 from app.core.settings import settings
 from app.db.session import init_db
 from app.retrieval.bm25_index import bm25_index
-from app.retrieval.embedder import warmup as warmup_embedder
+from app.retrieval.embedder import is_ready as embedder_is_ready, warmup as warmup_embedder
 
 # ------------------------------------------------------------------ #
 # Logging
@@ -96,7 +96,7 @@ def root() -> dict:
 
 @app.get("/health", tags=["health"])
 def health_check() -> dict:
-    return {"status": "ok"}
+    return {"status": "ok", "embedder_ready": embedder_is_ready()}
 
 
 # ------------------------------------------------------------------ #

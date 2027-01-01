@@ -70,7 +70,8 @@ def test_api_requests_still_hit_fastapi_json_endpoints(spa_client):
 
     health = spa_client.get("/health", headers={"Accept": "text/html"})
     assert health.status_code == 200
-    assert health.json() == {"status": "ok"}
+    assert health.json()["status"] == "ok"
+    assert "embedder_ready" in health.json()
 
 
 def test_static_file_lookup_blocks_path_traversal(spa_client):

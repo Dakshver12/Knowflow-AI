@@ -166,8 +166,12 @@ class VectorStore:
         import faiss  # type: ignore[import]
 
         settings.index_dir.mkdir(parents=True, exist_ok=True)
+        idx_path = self._index_path()
         if self._index is not None:
-            faiss.write_index(self._index, str(self._index_path()))
+            faiss.write_index(self._index, str(idx_path))
+        else:
+            # Remove stale index file so deleted vectors cannot reappear on restart.
+            idx_path.unlink(missing_ok=True)
         with open(self._map_path(), "wb") as f:
             pickle.dump(self._id_map, f)
 
@@ -183,9 +187,20 @@ class VectorStore:
 
         if idx_path.exists() and map_path.exists():
             try:
-                self._index = faiss.read_index(str(idx_path))
+                index = faiss.read_index(str(idx_path))
                 with open(map_path, "rb") as f:
-                    self._id_map = pickle.load(f)
+                    id_map = pickle.load(f)
+                if index.ntotal != len(id_map):
+                    logger.error(
+                        "FAISS index/id_map mismatch (%d vectors vs %d IDs) — resetting",
+                        index.ntotal,
+                        len(id_map),
+                    )
+                    self._index = None
+                    self._id_map = []
+                    return None
+                self._index = index
+                self._id_map = id_map
                 logger.info(
                     "Loaded FAISS index from disk: %d vectors", self._index.ntotal
                 )

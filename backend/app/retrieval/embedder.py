@@ -72,6 +72,11 @@ def _load_model() -> "SentenceTransformer":
         return model
 
 
+def is_ready() -> bool:
+    """Return True once the embedding model is loaded in memory."""
+    return _cached_model is not None
+
+
 def warmup() -> None:
     """Pre-load the embedding model so the first upload or query doesn't stall."""
     try:
