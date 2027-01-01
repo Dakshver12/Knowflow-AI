@@ -50,6 +50,10 @@ _STREAM_END = object()
 class QueryRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=2000)
     session_id: int | None = Field(default=None, description="Attach to an existing session")
+    doc_ids: list[int] | None = Field(
+        default=None,
+        description="Optional list of document IDs to restrict retrieval to",
+    )
     top_k: int | None = Field(default=None, gt=0, le=20)
     min_score: float | None = Field(default=None, ge=0.0, le=1.0)
     use_hybrid: bool | None = Field(default=None, description="Override settings.hybrid_retrieval")
@@ -238,6 +242,15 @@ def _prepare_context(
 
     standalone_query = rewrite_query(request.query, history)
     all_doc_ids = [row[0] for row in db.query(Document.id).all()]
+    if request.doc_ids:
+        requested = sorted(set(request.doc_ids))
+        missing = sorted(set(requested) - set(all_doc_ids))
+        if missing:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Document(s) not found: {missing}",
+            )
+        return standalone_query, requested, history
     return standalone_query, all_doc_ids, history
 
 
@@ -249,22 +262,41 @@ def _retrieve_and_rerank(
     """Run hybrid/dense retrieval and optional cross-encoder reranking."""
     use_hybrid = request.use_hybrid if request.use_hybrid is not None else settings.hybrid_retrieval
     top_k = request.top_k or settings.retrieval_top_k
+    scoped_doc_ids = sorted(set(request.doc_ids)) if request.doc_ids else None
 
     try:
         if use_hybrid:
-            chunks = hybrid_retrieve(
-                query=standalone_query,
-                db=db,
-                top_k=top_k,
-                min_score=request.min_score,
-            )
+            if scoped_doc_ids is not None:
+                chunks = hybrid_retrieve(
+                    query=standalone_query,
+                    db=db,
+                    top_k=top_k,
+                    min_score=request.min_score,
+                    doc_ids=scoped_doc_ids,
+                )
+            else:
+                chunks = hybrid_retrieve(
+                    query=standalone_query,
+                    db=db,
+                    top_k=top_k,
+                    min_score=request.min_score,
+                )
         else:
-            chunks = retrieve(
-                query=standalone_query,
-                db=db,
-                top_k=top_k,
-                min_score=request.min_score,
-            )
+            if scoped_doc_ids is not None:
+                chunks = retrieve(
+                    query=standalone_query,
+                    db=db,
+                    top_k=top_k,
+                    min_score=request.min_score,
+                    doc_ids=scoped_doc_ids,
+                )
+            else:
+                chunks = retrieve(
+                    query=standalone_query,
+                    db=db,
+                    top_k=top_k,
+                    min_score=request.min_score,
+                )
     except RetrievalError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except Exception as e:

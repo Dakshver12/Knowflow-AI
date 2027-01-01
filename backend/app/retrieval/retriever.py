@@ -44,6 +44,7 @@ def retrieve(
     db: Session,
     top_k: int | None = None,
     min_score: float | None = None,
+    doc_ids: list[int] | None = None,
 ) -> list[RetrievedChunk]:
     """Run semantic search and return enriched, filtered results.
 
@@ -52,6 +53,7 @@ def retrieve(
         db: SQLAlchemy session for chunk metadata lookup.
         top_k: Override settings.retrieval_top_k.
         min_score: Override settings.retrieval_min_score.
+        doc_ids: Optional list of Document.id values to restrict search to.
 
     Returns:
         List of RetrievedChunk sorted by score descending.
@@ -68,8 +70,22 @@ def retrieve(
             "The vector index is empty. Please upload and index at least one document first."
         )
 
+    allowed_chunk_ids: set[int] | None = None
+    if doc_ids:
+        allowed_chunk_ids = {
+            row[0]
+            for row in db.query(Chunk.id).filter(Chunk.doc_id.in_(doc_ids)).all()
+        }
+        if not allowed_chunk_ids:
+            return []
+
     query_vec = embed_query(query)
-    raw_results = vector_store.search(query_vec, top_k=k)
+    if allowed_chunk_ids is not None:
+        raw_results = vector_store.search(
+            query_vec, top_k=k, allowed_chunk_db_ids=allowed_chunk_ids
+        )
+    else:
+        raw_results = vector_store.search(query_vec, top_k=k)
 
     if not raw_results:
         logger.debug("FAISS returned no results for query: %r", query)

@@ -70,33 +70,75 @@ class VectorStore:
         self,
         query_embedding: np.ndarray,
         top_k: int,
+        allowed_chunk_db_ids: set[int] | None = None,
     ) -> list[tuple[int, float]]:
         """Search for the top_k nearest neighbours.
 
         Args:
             query_embedding: float32 array of shape (1, dim).
             top_k: Number of results to return.
+            allowed_chunk_db_ids: Optional allow-list of SQLite Chunk.id values.
+                When provided, filtering happens before taking top_k so small
+                documents are not crowded out by unrelated chunks.
 
         Returns:
             List of (chunk_db_id, score) tuples, sorted by score descending.
             score is the inner-product (== cosine similarity for normalised vectors).
         """
+        if allowed_chunk_db_ids is not None and not allowed_chunk_db_ids:
+            return []
+
         with self._lock:
             index = self._load_if_needed()
             if index is None or index.ntotal == 0:
                 return []
 
-            k = min(top_k, index.ntotal)
+            if allowed_chunk_db_ids is not None:
+                allowed_positions = [
+                    fid
+                    for fid, cid in enumerate(self._id_map)
+                    if cid in allowed_chunk_db_ids
+                ]
+                if not allowed_positions:
+                    return []
+
+                # Exact inner-product scoring on the allowed subset avoids HNSW
+                # missing relevant chunks when the subset is small.
+                if hasattr(index, "reconstruct"):
+                    try:
+                        vecs = np.vstack(
+                            [index.reconstruct(fid) for fid in allowed_positions]
+                        ).astype(np.float32)
+                        q = query_embedding[0].astype(np.float32)
+                        scores = vecs @ q
+                        order = np.argsort(-scores)[:top_k]
+                        return [
+                            (self._id_map[allowed_positions[int(i)]], float(scores[int(i)]))
+                            for i in order
+                        ]
+                    except Exception:  # noqa: BLE001
+                        logger.debug("Subset reconstruct search failed; falling back to index.search")
+
+                k = index.ntotal
+            else:
+                k = min(top_k, index.ntotal)
+
             scores, faiss_ids = index.search(query_embedding, k)  # type: ignore[union-attr]
+            id_map_snapshot = list(self._id_map)
 
         results: list[tuple[int, float]] = []
         for score, fid in zip(scores[0], faiss_ids[0]):
             if fid < 0:  # FAISS returns -1 for padding
                 continue
-            if fid >= len(self._id_map):
-                logger.warning("faiss_id %d out of range (map size %d)", fid, len(self._id_map))
+            if fid >= len(id_map_snapshot):
+                logger.warning("faiss_id %d out of range (map size %d)", fid, len(id_map_snapshot))
                 continue
-            results.append((self._id_map[fid], float(score)))
+            cid = id_map_snapshot[fid]
+            if allowed_chunk_db_ids is not None and cid not in allowed_chunk_db_ids:
+                continue
+            results.append((cid, float(score)))
+            if len(results) >= top_k:
+                break
 
         return results
 

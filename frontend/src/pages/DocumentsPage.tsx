@@ -419,11 +419,11 @@ export function DocumentsPage() {
                     {u.stage === 'done' && (
                       <div className="mt-2 flex flex-wrap gap-2">
                         <Link
-                          to="/chat"
+                          to={u.document ? `/chat?doc=${u.document.id}` : '/chat'}
                           className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-emerald-800"
                         >
                           <MessageSquare className="h-3 w-3" />
-                          Ask questions
+                          Chat with this
                         </Link>
                         <Link
                           to={u.document ? `/quiz?doc=${u.document.id}` : '/quiz'}
@@ -516,6 +516,13 @@ export function DocumentsPage() {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-1">
+                          <Link
+                            to={`/chat?doc=${doc.id}`}
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-emerald-700 transition hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/60"
+                          >
+                            <MessageSquare className="h-3.5 w-3.5" />
+                            Chat
+                          </Link>
                           <Link
                             to={`/quiz?doc=${doc.id}`}
                             className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-indigo-600 transition hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950/60"

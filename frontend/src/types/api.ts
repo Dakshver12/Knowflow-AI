@@ -57,6 +57,7 @@ export interface Citation {
 export interface QueryRequest {
   query: string
   session_id?: number | null
+  doc_ids?: number[] | null
   top_k?: number | null
   min_score?: number | null
   use_hybrid?: boolean | null

@@ -70,7 +70,7 @@ export function useStreamingChat({
   }, [])
 
   const sendMessage = useCallback(
-    async (rawQuery: string, overrides: QueryOverrides) => {
+    async (rawQuery: string, overrides: QueryOverrides, docIds?: number[]) => {
       const query = rawQuery.trim()
       if (!query || isStreaming) return
 
@@ -121,6 +121,7 @@ export function useStreamingChat({
           {
             query,
             session_id: sessionId,
+            doc_ids: docIds && docIds.length > 0 ? docIds : undefined,
             top_k: overrides.top_k,
             min_score: overrides.min_score,
             use_hybrid: overrides.use_hybrid,

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   BookOpenCheck,
@@ -38,12 +38,18 @@ const STARTER_PROMPTS = [
 
 export function ChatPage({ onCitationClick }: ChatPageProps) {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const initialDocParam = searchParams.get('doc')
   const { sessionId: paramSessionId } = useParams<{ sessionId?: string }>()
   const parsedSessionId = paramSessionId ? Number(paramSessionId) : null
   const activeSessionId =
     parsedSessionId !== null && Number.isFinite(parsedSessionId) ? parsedSessionId : null
 
   const [input, setInput] = useState('')
+  const [selectedDocs, setSelectedDocs] = useState<number[]>(() => {
+    const parsed = initialDocParam ? Number(initialDocParam) : NaN
+    return Number.isInteger(parsed) && parsed > 0 ? [parsed] : []
+  })
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [overrides, setOverrides] = useState<QueryOverrides>(DEFAULT_OVERRIDES)
   const bottomRef = useRef<HTMLDivElement | null>(null)
@@ -74,7 +80,8 @@ export function ChatPage({ onCitationClick }: ChatPageProps) {
       activeSessionId,
       onSessionCreated: (createdId) => {
         skipNextHydrateRef.current = createdId
-        navigate(`/chat/${createdId}`, { replace: true })
+        const query = activeSelectedDocs.length > 0 ? `?doc=${activeSelectedDocs[0]}` : ''
+        navigate(`/chat/${createdId}${query}`, { replace: true })
       },
     })
 
@@ -98,19 +105,27 @@ export function ChatPage({ onCitationClick }: ChatPageProps) {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
+  const docs = docsQuery.data ?? []
+  const validDocIds = new Set(docs.map((d) => d.id))
+  const activeSelectedDocs = selectedDocs.filter((id) => validDocIds.has(id))
+  const noDocuments = docsQuery.data !== undefined && docs.length === 0
+  const activeJobs = (jobsQuery.data ?? []).filter(
+    (j) => j.stage !== 'done' && j.stage !== 'error',
+  )
+
+  const toggleDoc = (id: number) => {
+    setSelectedDocs((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    )
+  }
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
     if (!input.trim() || isStreaming) return
     const next = input
     setInput('')
-    void sendMessage(next, overrides)
+    void sendMessage(next, overrides, activeSelectedDocs)
   }
-
-  const docs = docsQuery.data ?? []
-  const noDocuments = docsQuery.data !== undefined && docs.length === 0
-  const activeJobs = (jobsQuery.data ?? []).filter(
-    (j) => j.stage !== 'done' && j.stage !== 'error',
-  )
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -122,7 +137,9 @@ export function ChatPage({ onCitationClick }: ChatPageProps) {
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {docsQuery.data
-              ? `${docs.length} document${docs.length === 1 ? '' : 's'} indexed`
+              ? activeSelectedDocs.length > 0
+                ? `Searching ${activeSelectedDocs.length} of ${docs.length} document${docs.length === 1 ? '' : 's'}`
+                : `${docs.length} document${docs.length === 1 ? '' : 's'} indexed`
               : 'Loading document index…'}
           </p>
         </div>
@@ -247,7 +264,7 @@ export function ChatPage({ onCitationClick }: ChatPageProps) {
                     key={prompt}
                     type="button"
                     disabled={isStreaming}
-                    onClick={() => void sendMessage(prompt, overrides)}
+                    onClick={() => void sendMessage(prompt, overrides, activeSelectedDocs)}
                     className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-700 transition hover:border-indigo-400 hover:bg-indigo-50/50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-700 dark:hover:bg-indigo-950/30"
                   >
                     {prompt}
@@ -281,6 +298,48 @@ export function ChatPage({ onCitationClick }: ChatPageProps) {
         onSubmit={handleSubmit}
         className="border-t border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900"
       >
+        {docs.length > 0 && (
+          <div
+            className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center gap-1.5"
+            aria-label="Document search scope"
+          >
+            <span className="mr-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Scope:
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedDocs([])}
+              aria-pressed={activeSelectedDocs.length === 0}
+              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                activeSelectedDocs.length === 0
+                  ? 'border-indigo-500 bg-indigo-600 text-white'
+                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              All docs
+            </button>
+            {docs.map((doc) => {
+              const selected = activeSelectedDocs.includes(doc.id)
+              return (
+                <button
+                  key={doc.id}
+                  type="button"
+                  onClick={() => toggleDoc(doc.id)}
+                  aria-pressed={selected}
+                  title={`Toggle ${doc.original_name}`}
+                  className={`inline-flex max-w-[200px] items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                    selected
+                      ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-500 dark:bg-indigo-950/70 dark:text-indigo-200'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                  }`}
+                >
+                  <FileText className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{doc.original_name}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
         <div className="mx-auto flex max-w-3xl items-end gap-2">
           <textarea
             value={input}
@@ -291,7 +350,7 @@ export function ChatPage({ onCitationClick }: ChatPageProps) {
                 if (input.trim() && !isStreaming && !noDocuments) {
                   const next = input
                   setInput('')
-                  void sendMessage(next, overrides)
+                  void sendMessage(next, overrides, activeSelectedDocs)
                 }
               }
             }}

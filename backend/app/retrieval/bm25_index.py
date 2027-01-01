@@ -77,11 +77,19 @@ class BM25Index:
             self._bm25 = None
             self._save()
 
-    def search(self, query: str, top_k: int) -> list[tuple[int, float]]:
+    def search(
+        self,
+        query: str,
+        top_k: int,
+        allowed_chunk_db_ids: set[int] | None = None,
+    ) -> list[tuple[int, float]]:
         """Return (chunk_db_id, bm25_score) pairs, sorted by score descending.
 
         Returns an empty list when the index is empty or the query has no hits.
         """
+        if allowed_chunk_db_ids is not None and not allowed_chunk_db_ids:
+            return []
+
         with self._lock:
             if not self._corpus:
                 return []
@@ -92,16 +100,17 @@ class BM25Index:
                 return []
 
             scores: list[float] = bm25.get_scores(tokens).tolist()
+            id_map_snapshot = list(self._id_map)
 
-        # Sort indices by score descending
-        ranked = sorted(enumerate(scores), key=lambda x: x[1], reverse=True)
-        results: list[tuple[int, float]] = []
-        for idx, score in ranked[:top_k]:
-            if score <= 0.0:
-                break  # BM25 scores are non-negative; 0 means no token overlap
-            results.append((self._id_map[idx], score))
-
-        return results
+        # Filter before slicing top_k so small scoped documents aren't crowded out.
+        candidates = (
+            (idx, score)
+            for idx, score in enumerate(scores)
+            if score > 0.0
+            and (allowed_chunk_db_ids is None or id_map_snapshot[idx] in allowed_chunk_db_ids)
+        )
+        ranked = sorted(candidates, key=lambda x: x[1], reverse=True)
+        return [(id_map_snapshot[idx], score) for idx, score in ranked[:top_k]]
 
     def total_docs(self) -> int:
         with self._lock:

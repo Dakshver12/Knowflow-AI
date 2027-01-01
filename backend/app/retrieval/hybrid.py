@@ -35,6 +35,7 @@ def hybrid_retrieve(
     fetch_k: int | None = None,
     min_score: float | None = None,
     rrf_k: int | None = None,
+    doc_ids: list[int] | None = None,
 ) -> list[RetrievedChunk]:
     """Retrieve chunks using dense + BM25 search fused with RRF.
 
@@ -45,6 +46,7 @@ def hybrid_retrieve(
         fetch_k: Candidates fetched from each retriever (default: settings.retrieval_fetch_k).
         min_score: Dense minimum score threshold (default: settings.retrieval_min_score).
         rrf_k: RRF constant (default: settings.rrf_k).
+        doc_ids: Optional list of Document.id values to restrict search to.
 
     Returns:
         RetrievedChunk list sorted by RRF score descending, length ≤ top_k.
@@ -65,17 +67,36 @@ def hybrid_retrieve(
             "Both vector and BM25 indexes are empty. Upload at least one document first."
         )
 
+    allowed_chunk_ids: set[int] | None = None
+    if doc_ids:
+        allowed_chunk_ids = {
+            row[0]
+            for row in db.query(Chunk.id).filter(Chunk.doc_id.in_(doc_ids)).all()
+        }
+        if not allowed_chunk_ids:
+            return []
+
     # ---- Dense retrieval ------------------------------------------------- #
     dense_results: list[tuple[int, float]] = []
     if not dense_empty:
         qvec = embed_query(query)
-        raw = vector_store.search(qvec, top_k=fk)
+        if allowed_chunk_ids is not None:
+            raw = vector_store.search(
+                qvec, top_k=fk, allowed_chunk_db_ids=allowed_chunk_ids
+            )
+        else:
+            raw = vector_store.search(qvec, top_k=fk)
         dense_results = [(cid, score) for cid, score in raw if score >= threshold]
 
     # ---- BM25 retrieval -------------------------------------------------- #
     bm25_results: list[tuple[int, float]] = []
     if not sparse_empty:
-        bm25_results = bm25_index.search(query, top_k=fk)
+        if allowed_chunk_ids is not None:
+            bm25_results = bm25_index.search(
+                query, top_k=fk, allowed_chunk_db_ids=allowed_chunk_ids
+            )
+        else:
+            bm25_results = bm25_index.search(query, top_k=fk)
 
     # ---- Reciprocal Rank Fusion ------------------------------------------ #
     rrf_scores: dict[int, float] = defaultdict(float)
