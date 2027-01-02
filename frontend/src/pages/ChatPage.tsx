@@ -109,6 +109,9 @@ export function ChatPage({ onCitationClick }: ChatPageProps) {
   const validDocIds = new Set(docs.map((d) => d.id))
   const activeSelectedDocs = selectedDocs.filter((id) => validDocIds.has(id))
   const noDocuments = docsQuery.data !== undefined && docs.length === 0
+  // A brand-new chat (nothing to show yet): the welcome block is centred vertically.
+  const isEmptyChat =
+    messages.length === 0 && !(activeSessionId !== null && sessionQuery.isLoading)
   const activeJobs = (jobsQuery.data ?? []).filter(
     (j) => j.stage !== 'done' && j.stage !== 'error',
   )
@@ -187,8 +190,11 @@ export function ChatPage({ onCitationClick }: ChatPageProps) {
       )}
 
       {/* Messages area */}
-      <div className="flex-1 overflow-y-auto px-4 py-6">
-        <div className="mx-auto max-w-3xl space-y-4">
+      <div className="flex flex-1 flex-col overflow-y-auto px-4 py-6">
+        <div
+          data-testid="chat-content"
+          className={`mx-auto w-full max-w-3xl space-y-4 ${isEmptyChat ? 'my-auto' : ''}`}
+        >
           {activeSessionId !== null && sessionQuery.isLoading && messages.length === 0 && (
             <div className="space-y-3">
               <Skeleton className="ml-auto h-10 w-1/2 rounded-2xl" />
@@ -223,7 +229,7 @@ export function ChatPage({ onCitationClick }: ChatPageProps) {
           )}
 
           {!noDocuments && messages.length === 0 && !sessionQuery.isLoading && (
-            <div className="mx-auto max-w-xl space-y-5 py-8 text-center">
+            <div className="mx-auto max-w-xl space-y-5 text-center">
               <div>
                 <BookOpenCheck className="mx-auto h-10 w-10 text-indigo-500" />
                 <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-slate-100">
