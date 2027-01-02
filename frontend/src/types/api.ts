@@ -120,6 +120,8 @@ export type SseEvent = SseMetadataEvent | SseTokenEvent | SseDoneEvent | SseErro
 export interface SessionItem {
   id: number
   title: string
+  /** Last activity, ISO 8601 with timezone. */
+  updated_at?: string | null
 }
 
 export interface ChatMessageItem {

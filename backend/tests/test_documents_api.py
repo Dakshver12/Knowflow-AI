@@ -27,10 +27,12 @@ def docs_client(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "index_dir", tmp_path / "index")
     docs_api.clear_jobs_for_tests()
 
+    # A real file database, not an in-memory StaticPool one: the async-ingestion worker
+    # thread and the request threads must not share a single SQLite connection, which
+    # made test_async_upload_creates_and_completes_job fail intermittently.
     engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
+        f"sqlite:///{tmp_path / 'docs_test.db'}",
+        connect_args={"check_same_thread": False, "timeout": 15},
     )
     Base.metadata.create_all(bind=engine)
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

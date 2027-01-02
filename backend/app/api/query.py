@@ -12,6 +12,7 @@ DELETE /sessions/{id}       — delete session and all its messages
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 import logging
 import time
@@ -103,6 +104,8 @@ class SessionUpdate(BaseModel):
 class SessionOut(BaseModel):
     id: int
     title: str
+    # Last activity (UTC). Serialised with a timezone so browsers convert it correctly.
+    updated_at: datetime.datetime | None = None
 
 
 class MessageOut(BaseModel):
@@ -127,15 +130,39 @@ class SessionDetailOut(BaseModel):
 # Helpers
 # ------------------------------------------------------------------ #
 
-def _auto_title_from_query(query: str, max_len: int = 60) -> str:
-    """Derive a concise session title from the first user question."""
+def _as_utc(value: datetime.datetime | None) -> datetime.datetime | None:
+    """SQLite returns naive datetimes; ours are stored in UTC, so label them as such."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=datetime.timezone.utc)
+    return value.astimezone(datetime.timezone.utc)
+
+
+def _session_out(sess: ChatSession) -> SessionOut:
+    return SessionOut(id=sess.id, title=sess.title, updated_at=_as_utc(sess.updated_at))
+
+
+# Words that read badly at the end of a truncated title ("List any conclusions or…").
+_TITLE_TRAILING_WORDS = frozenset(
+    "a an and are as at be but by for from in is of on or that the to was with".split()
+)
+
+
+def _auto_title_from_query(query: str, max_len: int = 48) -> str:
+    """Derive a short session title from the first user question."""
     cleaned = " ".join(query.split())
     if len(cleaned) <= max_len:
         return cleaned
     truncated = cleaned[: max_len - 1].rsplit(" ", 1)[0]
     if len(truncated) < max_len // 2:
         truncated = cleaned[: max_len - 1]
-    return f"{truncated}…"
+    else:
+        words = truncated.split()
+        while len(words) > 2 and words[-1].lower().strip(",;:") in _TITLE_TRAILING_WORDS:
+            words.pop()
+        truncated = " ".join(words)
+    return f"{truncated.rstrip(' ,;:-')}…"
 
 
 def _to_citation_out(citations: list[Citation]) -> list[CitationOut]:
@@ -220,6 +247,10 @@ def _persist_turn(
 
     if sess.title == DEFAULT_SESSION_TITLE:
         sess.title = _auto_title_from_query(user_query)
+
+    # Adding messages does not modify the session row, so the column's onupdate would
+    # not fire; without this, "recent" ordering would ignore conversation activity.
+    sess.updated_at = datetime.datetime.now(datetime.timezone.utc)
 
     db.commit()
 
@@ -340,13 +371,23 @@ def create_session(body: SessionCreate, db: Session = Depends(get_db)) -> Sessio
     db.add(sess)
     db.commit()
     db.refresh(sess)
-    return SessionOut(id=sess.id, title=sess.title)
+    return _session_out(sess)
 
 
 @router.get("/sessions", response_model=list[SessionOut])
 def list_sessions(db: Session = Depends(get_db)) -> list[SessionOut]:
-    sessions = db.query(ChatSession).order_by(ChatSession.updated_at.desc()).all()
-    return [SessionOut(id=s.id, title=s.title) for s in sessions]
+    """List conversations, most recently active first.
+
+    Conversations with no messages are hidden: they are just "New chat" clicks that
+    never received a question, and listing them only clutters the sidebar.
+    """
+    sessions = (
+        db.query(ChatSession)
+        .filter(ChatSession.messages.any())
+        .order_by(ChatSession.updated_at.desc(), ChatSession.id.desc())
+        .all()
+    )
+    return [_session_out(s) for s in sessions]
 
 
 @router.get("/sessions/{session_id}", response_model=SessionDetailOut)
@@ -386,7 +427,7 @@ def rename_session(
     sess.title = body.title
     db.commit()
     db.refresh(sess)
-    return SessionOut(id=sess.id, title=sess.title)
+    return _session_out(sess)
 
 
 @router.delete(
